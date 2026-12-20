@@ -21,7 +21,7 @@ export function CategoryPage() {
 function CategoryView({ id }) {
   const cat = CAT_BY_ID[id];
   const [q, setQ] = useState('');
-  useTitle(cat ? `${cat.title} | Krudex Global` : 'Not found | Krudex Global');
+  useTitle(cat ? `${cat.title} | Dropkit by Krudex` : 'Not found | Dropkit by Krudex');
   if (!cat) return <NotFound />;
   const s = q.toLowerCase();
   const filtered = s ? cat.tools.filter((t) => (t.name + t.desc).toLowerCase().includes(s)) : null;
@@ -45,7 +45,7 @@ export function ToolPage() {
   const { slug } = useParams();
   const tool = TOOL_BY_SLUG[slug];
   const favs = useFavorites();
-  useTitle(tool ? `${tool.name} | Free, No Sign-up | Krudex Global` : 'Not found | Krudex Global');
+  useTitle(tool ? `${tool.name} | Free, No Sign-up | Dropkit by Krudex` : 'Not found | Dropkit by Krudex');
   useEffect(() => { if (tool) pushRecent(tool.slug); }, [tool]);
   const related = useMemo(() => (tool ? CAT_BY_ID[tool.cat].tools.filter((t) => t.slug !== tool.slug).slice(0, 8) : []), [tool]);
   if (!tool) return <NotFound />;
@@ -94,7 +94,7 @@ export function ToolPage() {
 
 export function RecentPage() {
   const recent = useRecent();
-  useTitle('Recent | Krudex Global');
+  useTitle('Recent | Dropkit by Krudex');
   return (
     <>
       <Topbar />
@@ -113,7 +113,7 @@ export function RecentPage() {
 
 export function FavoritesPage() {
   const favs = useFavorites();
-  useTitle('Favorites | Krudex Global');
+  useTitle('Favorites | Dropkit by Krudex');
   return (
     <>
       <Topbar />
@@ -129,7 +129,7 @@ export function FavoritesPage() {
 
 export function SettingsPage() {
   const theme = useThemePref();
-  useTitle('Settings | Krudex Global');
+  useTitle('Settings | Dropkit by Krudex');
   return (
     <>
       <Topbar />
@@ -156,7 +156,7 @@ export function SettingsPage() {
 
 export function TextPage({ kind }) {
   const isPrivacy = kind === 'privacy';
-  useTitle(`${isPrivacy ? 'Privacy' : 'Contact'} | Krudex Global`);
+  useTitle(`${isPrivacy ? 'Privacy' : 'Contact'} | Dropkit by Krudex`);
   return (
     <>
       <Topbar />
@@ -164,7 +164,7 @@ export function TextPage({ kind }) {
         <div className="cat-head"><h2>{isPrivacy ? 'Privacy' : 'Contact'}</h2></div>
         {isPrivacy ? (
           <div className="panel stack">
-            <p>Krudex Global tools run entirely in your browser. Files you open are processed on your device and are never uploaded to a server.</p>
+            <p>Dropkit by Krudex tools run entirely in your browser. Files you open are processed on your device and are never uploaded to a server.</p>
             <p>Some things are saved in your browser’s local storage so they are still there next time: your favorites, your recent-tools list, drafts of business documents (invoices, receipts, quotes and the like, including the seller details you type), your LaTeX draft, and settings of tools such as the world clock. This data never leaves your browser. You can delete all of it in Settings.</p>
             {ADS_ON ? (
               <>
@@ -189,12 +189,12 @@ export function TextPage({ kind }) {
 const UPI_ID = 'krudexglobal@idfcbank';
 
 export function SupportPage() {
-  useTitle('Support | Krudex Global');
+  useTitle('Support | Dropkit by Krudex');
   return (
     <>
       <Topbar />
       <div className="content" style={{ maxWidth: 720 }}>
-        <div className="cat-head"><h2>Support Krudex Global</h2></div>
+        <div className="cat-head"><h2>Support Dropkit by Krudex</h2></div>
         <p className="muted" style={{ marginBottom: 14 }}>If these tools save you time, you can help keep them running.</p>
         <div className="panel stack">
           <span className="label">Payment options</span>

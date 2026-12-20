@@ -9,9 +9,9 @@ How vexingly quick daft zebras jump. The quick brown fox jumps again.`;
 const LINES = 'banana\napple\ncherry\napple\n\nDate 10\ndate 2\nbanana';
 const lines = (s) => s.split(/\r?\n/);
 const words = (s) => s.match(/[\p{L}\p{N}’'-]+/gu) ?? [];
-const caseDef = (k, sample = 'hello world from Krudex Global\nuser_profile-ID') => ({ sample, fn: (s) => ({ text: CASES[k](s) }) });
+const caseDef = (k, sample = 'hello world from Dropkit by Krudex\nuser_profile-ID') => ({ sample, fn: (s) => ({ text: CASES[k](s) }) });
 const fancyDef = (keys) => ({
-  sample: 'Krudex Global 2026', layout: 'stack', inHeight: 90,
+  sample: 'Dropkit by Krudex 2026', layout: 'stack', inHeight: 90,
   fn: (s) => ({ list: keys.map((k) => FANCY[k][1](s)), listTitle: 'Click copy on any style' }),
 });
 const extract = (re, title, norm = (x) => x) => ({

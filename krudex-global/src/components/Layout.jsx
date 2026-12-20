@@ -58,7 +58,7 @@ export default function Layout() {
           })}
         </div>
         <div className="sidebar-foot">
-          <Link to="/support/" className="btn btn-yellow" style={{ width: '100%', justifyContent: 'flex-start' }}><Coffee size={16} />Support Krudex Global</Link>
+          <Link to="/support/" className="btn btn-yellow" style={{ width: '100%', justifyContent: 'flex-start' }}><Coffee size={16} />Support Dropkit by Krudex</Link>
           <div className="links"><Link to="/guide/">Guide</Link><Link to="/contact/">Contact</Link><Link to="/privacy/">Privacy</Link><Link to="/settings/">Settings</Link></div>
         </div>
       </aside>

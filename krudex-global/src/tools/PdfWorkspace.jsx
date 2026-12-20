@@ -457,12 +457,12 @@ async function exportPdf({ file, doc, pages, objs, formVals, fields, flatten, wm
   if (keepInPlace) { // preserve the live form: reorder/delete within the same document
     const all = src.getPages(); for (let i = all.length - 1; i >= 0; i--) src.removePage(i);
     for (const pg of pages) src.addPage(all[pg.n - 1]);
-    src.setProducer('Krudex Global'); src.setModificationDate(new Date());
+    src.setProducer('Dropkit by Krudex'); src.setModificationDate(new Date());
     return src.save();
   }
   const out = await PDFDocument.create();
   if (!anyRedact) { try { out.setTitle(src.getTitle() ?? ''); out.setAuthor(src.getAuthor() ?? ''); } catch { /* none */ } }
-  out.setProducer('Krudex Global');
+  out.setProducer('Dropkit by Krudex');
   for (const pg of pages) {
     const list = objs[pg.id] ?? [];
     if (list.some((o) => o.type === 'redact')) {

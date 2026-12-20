@@ -233,7 +233,7 @@ export function PdfOrganizer() {
       const { PDFDocument, degrees } = await import('pdf-lib'); const outDoc = await PDFDocument.create(); const libs = [];
       for (const s of sources) libs.push(await PDFDocument.load(s.bytes, { ignoreEncryption: true }));
       for (const pg of pages) { const [cp] = await outDoc.copyPages(libs[pg.s], [pg.n - 1]); if (pg.rot) cp.setRotation(degrees((cp.getRotation().angle + pg.rot) % 360)); outDoc.addPage(cp); }
-      outDoc.setProducer('Krudex Global');
+      outDoc.setProducer('Dropkit by Krudex');
       const bytes = await outDoc.save({ useObjectStreams: true });
       downloadBlob(new Blob([bytes], { type: 'application/pdf' }), `${baseName(sources[0].file.name)}-organized.pdf`);
     } catch (e) { setErr(/encrypt/i.test(e.message) ? 'One of the PDFs is encrypted. Unlock it first.' : e.message); }

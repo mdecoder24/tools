@@ -57,7 +57,7 @@ export default function Home() {
         <section className="hero">
           <div>
             <div className="hero-meta">
-              <span className="live">Krudex Global · runs in your browser</span>
+              <span className="live">Dropkit by Krudex · runs in your browser</span>
               <span className="badge"><Users size={13} />{TOTAL} tools</span>
               <Link to="/guide/" className="badge"><BookOpen size={13} />New here? Read the 5-minute guide</Link>
             </div>
@@ -88,7 +88,7 @@ export default function Home() {
             </div>
           </div>
           <div className="card why">
-            <div className="why-head"><ShieldCheck size={18} />Why Krudex Global <span className="muted" style={{ fontWeight: 500 }}>· private tools for everyone</span></div>
+            <div className="why-head"><ShieldCheck size={18} />Why Dropkit by Krudex <span className="muted" style={{ fontWeight: 500 }}>· private tools for everyone</span></div>
             <div className="why-grid">
               {WHY.map((w) => {
                 const I = WHY_ICONS[w.icon];

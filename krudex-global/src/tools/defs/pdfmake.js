@@ -33,7 +33,7 @@ async function viaLayout(html, p, name, extraNote) {
 
 /* ---------- plain text with font choice ---------- */
 async function textPdf(s, p) {
-  const doc = await PDFDocument.create(); doc.setProducer('Krudex Global'); if (p.title) doc.setTitle(p.title);
+  const doc = await PDFDocument.create(); doc.setProducer('Dropkit by Krudex'); if (p.title) doc.setTitle(p.title);
   const font = await doc.embedFont(StandardFonts[p.font]); const set = new Set(font.getCharacterSet()); let replaced = 0;
   const clean = (t) => [...t.replace(/\t/g, '    ')].map((ch) => { if (set.has(ch.codePointAt(0))) return ch; const b = ch.normalize('NFKD').replace(/[̀-ͯ]/g, ''); if (b && [...b].every((c) => set.has(c.codePointAt(0)))) return b; replaced++; return '?'; }).join('');
   let [W, H] = PAPER[p.paper]; if (p.landscape) [W, H] = [H, W]; const m = +p.margin, size = +p.size, lh = size * (+p.lh || 1.4); const maxW = W - m * 2 - (p.ln ? size * 3 : 0);
@@ -70,7 +70,7 @@ async function pptxToPdf(file) {
   const pres = new DOMParser().parseFromString(await zip.file('ppt/presentation.xml').async('text'), 'application/xml');
   const sz = q(pres, 'p:sldSz'); const W = +attr(sz, 'cx') / EMU || 720, H = +attr(sz, 'cy') / EMU || 405;
   const prels = await rels(zip, 'ppt/presentation.xml'); const order = qa(pres, 'p:sldId').map((s) => prels[attr(s, 'r:id')]?.target).filter(Boolean);
-  const doc = await PDFDocument.create(); doc.setProducer('Krudex Global');
+  const doc = await PDFDocument.create(); doc.setProducer('Dropkit by Krudex');
   const F = { r: await doc.embedFont(StandardFonts.Helvetica), b: await doc.embedFont(StandardFonts.HelveticaBold), i: await doc.embedFont(StandardFonts.HelveticaOblique), bi: await doc.embedFont(StandardFonts.HelveticaBoldOblique) };
   const set = new Set(F.r.getCharacterSet()); let replaced = 0;
   const clean = (t) => [...t].map((ch) => { if (set.has(ch.codePointAt(0))) return ch; const b = ch.normalize('NFKD').replace(/[̀-ͯ]/g, ''); if (b && [...b].every((c) => set.has(c.codePointAt(0)))) return b; if (/[‘’]/.test(ch)) return "'"; if (/[“”]/.test(ch)) return '"'; if (/\s/.test(ch)) return ' '; replaced++; return '?'; }).join('');

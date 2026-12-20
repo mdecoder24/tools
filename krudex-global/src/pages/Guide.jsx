@@ -49,13 +49,13 @@ const TROUBLE = [
 ];
 
 export default function Guide() {
-  useEffect(() => { document.title = 'Guide: how to use Krudex Global | Krudex Global'; }, []);
+  useEffect(() => { document.title = 'How to use our tools | Dropkit by Krudex'; }, []);
   return (
     <>
       <Topbar />
       <div className="content guide">
         <div className="eyebrow" style={{ marginBottom: 8 }}>Guide</div>
-        <h1 className="guide-title">How to use Krudex Global</h1>
+        <h1 className="guide-title">How to use Dropkit by Krudex</h1>
         <p className="guide-lead">{TOTAL} free tools for images, PDFs, data, code, files and more. Everything runs inside your browser: your files are never uploaded, and you don’t need an account. This page takes about five minutes to read.</p>
 
         <nav className="panel guide-toc" aria-label="On this page">

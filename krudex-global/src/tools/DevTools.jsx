@@ -34,7 +34,7 @@ function InOut({ input, setInput, output, error, inLabel = 'Input', outLabel = '
 }
 
 export function JsonFormatter() {
-  const [input, setInput] = usePendingText('{"name":"Krudex Global","local":true,"tools":548,"tags":["fast","private"]}');
+  const [input, setInput] = usePendingText('{"name":"Dropkit by Krudex","local":true,"tools":548,"tags":["fast","private"]}');
   const [indent, setIndent] = useState('2');
   const [sort, setSort] = useState(false);
   const res = useMemo(() => {
@@ -106,7 +106,7 @@ const b64enc = (s) => { const b = new TextEncoder().encode(s); let bin = ''; b.f
 const b64dec = (s) => { const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '')); return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))); };
 
 export function Base64Encode() {
-  const [input, setInput] = usePendingText('Hello, Krudex Global!');
+  const [input, setInput] = usePendingText('Hello, Dropkit by Krudex!');
   const [urlSafe, setUrlSafe] = useState(false);
   const [fileOut, setFileOut] = useState('');
   let out = b64enc(input);
@@ -286,7 +286,7 @@ export function DiffChecker() {
 }
 
 export function HashGenerator() {
-  const [text, setText] = usePendingText('Krudex Global', false);
+  const [text, setText] = usePendingText('Dropkit by Krudex', false);
   const [file, setFile] = useState(null);
   useEffect(() => { const p = takePending('files'); if (p?.files[0]) setFile(p.files[0]); }, []);
   const [key, setKey] = useState('');

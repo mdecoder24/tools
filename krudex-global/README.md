@@ -1,4 +1,4 @@
-# Krudex Global
+# Dropkit by Krudex
 
 548 browser-based tools in one React app. All processing happens on the user's device.
 

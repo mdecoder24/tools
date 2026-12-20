@@ -119,7 +119,7 @@ const WIN = new Set([...'€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—
 const safe = (s) => String(s ?? '').replace(/₹/g, 'Rs.').replace(/[₩]/g, 'KRW ').replace(/[₦]/g, 'NGN ').replace(/[₱]/g, 'PHP ').replace(/[₺]/g, 'TRY ').replace(/[₪]/g, 'ILS ').replace(/[  ]/g, ' ').replace(/−/g, '-').replace(/[^\n\x20-\x7e\xa0-\xff]/g, (c) => (WIN.has(c) ? c : '?'));
 async function renderPdf(doc, cfg, T) {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
-  const pdf = await PDFDocument.create(); pdf.setTitle(`${cfg.title} ${doc.meta.number}`); pdf.setCreator('Krudex Global'); pdf.setProducer('Krudex Global');
+  const pdf = await PDFDocument.create(); pdf.setTitle(`${cfg.title} ${doc.meta.number}`); pdf.setCreator('Dropkit by Krudex'); pdf.setProducer('Dropkit by Krudex');
   const R = await pdf.embedFont(StandardFonts.Helvetica), B = await pdf.embedFont(StandardFonts.HelveticaBold);
   const [PW, PH] = doc.paper === 'letter' ? [612, 792] : [595.28, 841.89]; const M = 42;
   const hex = (h) => { const n = parseInt(h.replace('#', ''), 16); return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };

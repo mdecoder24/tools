@@ -8,7 +8,7 @@ const H_SIZES = { h1: 2, h2: 1.6, h3: 1.3, h4: 1.12, h5: 1, h6: 0.9 };
 
 export async function htmlToPdf(html, { paper = 'a4', landscape = false, margin = 54, size = 11, title = '', pageNumbers = true, lineHeight = 1.45 } = {}) {
   const doc = await PDFDocument.create();
-  if (title) doc.setTitle(title); doc.setProducer('Krudex Global'); doc.setCreator('Krudex Global');
+  if (title) doc.setTitle(title); doc.setProducer('Dropkit by Krudex'); doc.setCreator('Dropkit by Krudex');
   const F = {
     r: await doc.embedFont(StandardFonts.Helvetica), b: await doc.embedFont(StandardFonts.HelveticaBold), i: await doc.embedFont(StandardFonts.HelveticaOblique), bi: await doc.embedFont(StandardFonts.HelveticaBoldOblique),
     m: await doc.embedFont(StandardFonts.Courier), mb: await doc.embedFont(StandardFonts.CourierBold),

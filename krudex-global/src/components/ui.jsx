@@ -6,12 +6,12 @@ import { IMPLEMENTED } from '../tools/registry.js';
 
 export function Logo() {
   return (
-    <Link to="/" className="logo" aria-label="Krudex Global home">
+    <Link to="/" className="logo" aria-label="Dropkit by Krudex home">
       <span className="logo-mark" aria-hidden="true">
         <i style={{ background: '#3554f5' }} /><i style={{ background: '#f3b1a8' }} />
         <i style={{ background: '#f6dc84' }} /><i style={{ background: '#aee3c6' }} />
       </span>
-      Krudex Global
+      <span className="logo-text">Dropkit<small>by Krudex</small></span>
     </Link>
   );
 }

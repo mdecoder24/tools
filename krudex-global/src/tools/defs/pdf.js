@@ -17,7 +17,7 @@ async function load(file, opts = {}) {
 }
 /** Saves a document and returns a result with a download button and size stats. */
 async function out(doc, name, file, extra = {}) {
-  doc.setProducer('Krudex Global'); doc.setModificationDate(new Date());
+  doc.setProducer('Dropkit by Krudex'); doc.setModificationDate(new Date());
   const bytes = await doc.save({ useObjectStreams: true });
   const stats = [['Pages', doc.getPageCount()], ['Size', fmtBytes(bytes.length)]];
   if (file) stats.push(['Original', fmtBytes(file.size)]);

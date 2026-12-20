@@ -34,7 +34,7 @@ export default function CommandPalette({ open, onClose }) {
       : TOOLS_LIST.filter((t) => t.featured))
       .slice(0, 60)
       .map((t) => ({ kind: 'tool', key: t.slug, to: `/tools/${t.slug}/`, name: t.name, sub: `${catName(t.cat)} · ${t.desc}`, cat: t.cat, icon: t.icon }));
-    const help = s && /^(g|gu|gui|guid|guide|help|how|manual|faq|start)/.test(s) ? [{ kind: 'page', key: 'guide', to: '/guide/', name: 'How to use Krudex Global', sub: 'Guide · finding, opening and using tools', cat: 'text', icon: 'BookOpen' }] : [];
+    const help = s && /^(g|gu|gui|guid|guide|help|how|manual|faq|start)/.test(s) ? [{ kind: 'page', key: 'guide', to: '/guide/', name: 'How to use Dropkit by Krudex', sub: 'Guide · finding, opening and using tools', cat: 'text', icon: 'BookOpen' }] : [];
     return [...help, ...tools, ...cats.slice(0, s ? 4 : 12)];
   }, [q]);
 

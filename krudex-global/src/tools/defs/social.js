@@ -1,7 +1,7 @@
 // Transform-engine definitions for social text tools.
 const POST = `Big news! 🎉
 
-We just launched Krudex Global: 500+ free tools that run in your browser.
+We just launched Dropkit by Krudex: 500+ free tools that run in your browser.
 
 
 

@@ -20,7 +20,7 @@ export async function encryptBytes(data, password) {
 }
 export async function decryptBytes(buf, password) {
   const b = new Uint8Array(buf);
-  if (b.length < 34 || new TextDecoder().decode(b.slice(0, 6)) !== 'KGENC1') throw new Error('This was not encrypted with Krudex Global’s Encrypt tools.');
+  if (b.length < 34 || new TextDecoder().decode(b.slice(0, 6)) !== 'KGENC1') throw new Error('This was not encrypted with Dropkit by Krudex’s Encrypt tools.');
   try { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(22, 34) }, await deriveKey(password, b.slice(6, 22)), b.slice(34))); }
   catch { throw new Error('Wrong password, or the data was modified.'); }
 }
