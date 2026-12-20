@@ -4,15 +4,37 @@ import { ArrowUpRight, Copy, Check, Upload } from 'lucide-react';
 import { getIcon, CAT_BY_ID } from '../data/catalog.js';
 import { IMPLEMENTED } from '../tools/registry.js';
 
+/** Four tool tiles forming a drop. Same artwork as public/dropkit-logo.svg. */
+function LogoMark() {
+  return (
+    <svg className="logo-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <g transform="translate(16 18.4) scale(.9 1) rotate(45)">
+        <path fill="#3554f5" d="M-11.2 -12.4H-.6V-1.5A.9 .9 0 0 1 -1.5 -.6H-12.4V-11.2A1.2 1.2 0 0 1 -11.2 -12.4Z" />
+        <path fill="#ff8577" d="M1.5 .6H12.4A11.8 11.8 0 0 1 .6 12.4V1.5A.9 .9 0 0 1 1.5 .6Z" transform="rotate(-90)" />
+        <path fill="#ffc83d" d="M1.5 .6H12.4A11.8 11.8 0 0 1 .6 12.4V1.5A.9 .9 0 0 1 1.5 .6Z" />
+        <path fill="#35c98b" d="M1.5 .6H12.4A11.8 11.8 0 0 1 .6 12.4V1.5A.9 .9 0 0 1 1.5 .6Z" transform="rotate(90)" />
+      </g>
+    </svg>
+  );
+}
+
 export function Logo() {
   return (
     <Link to="/" className="logo" aria-label="Dropkit by Krudex home">
-      <span className="logo-mark" aria-hidden="true">
-        <i style={{ background: '#3554f5' }} /><i style={{ background: '#f3b1a8' }} />
-        <i style={{ background: '#f6dc84' }} /><i style={{ background: '#aee3c6' }} />
-      </span>
+      <LogoMark />
       <span className="logo-text">Dropkit<small>by Krudex</small></span>
     </Link>
+  );
+}
+
+// The Krudex "X": blue forward chevron crossed by an ink-coloured back chevron.
+// The ink half uses currentColor so it follows light/dark theme.
+export function KrudexX({ className }) {
+  return (
+    <svg className={className} viewBox="0 0 122 133" aria-hidden="true" focusable="false">
+      <polygon fill="currentColor" points="100,9 118,9 82,58 97,109 79,109 62,59" />
+      <polygon fill="#2b7bb4" points="23,30 41,30 73,68 20,130 2,130 55,68" />
+    </svg>
   );
 }
 
