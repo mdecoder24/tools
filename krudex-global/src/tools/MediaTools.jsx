@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Square, Pause, Download, X, Camera, Mic, Monitor, Video, RotateCcw } from 'lucide-react';
 import { DropZone, toast } from '../components/ui.jsx';
 import { downloadBlob, fmtBytes, baseName, encodeWAV, decodeAudio, fixDuration } from '../lib/util.js';
+import { takePending } from '../lib/handoff.js';
 
 /* ---------- shared ---------- */
 const FORMATS = [
@@ -82,6 +83,7 @@ export function VideoTool({ slug }) {
   const [prog, setProg] = useState(null); const [res, setRes] = useState(null); const [err, setErr] = useState(''); const [meta, setMeta] = useState(null);
   const abort = useRef(null); const src = useObjectUrl(file);
   const set = (k) => (v) => setO((x) => ({ ...x, [k]: v }));
+  useEffect(() => { const f = takePending('files')?.files[0]; if (f) setFile(f); }, []);
   useEffect(() => () => abort.current?.abort(), []);
   const run = async () => {
     setErr(''); setRes(null); const bad = cfg.validate?.(o); if (bad) return setErr(bad);

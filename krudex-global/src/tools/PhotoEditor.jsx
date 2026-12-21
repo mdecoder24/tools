@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Undo2, Redo2, Type, Square, Circle, ArrowUpRight, Pencil, ImagePlus, RotateCw, RotateCcw, FlipHorizontal, FlipVertical, Trash2, MousePointer2, ChevronUp, ChevronDown, X, Check } from 'lucide-react';
 import { DropZone } from '../components/ui.jsx';
 import { downloadBlob, loadImg, canvasOf, toBlob, baseName, fmtBytes } from '../lib/util.js';
+import { takePending } from '../lib/handoff.js';
 
 const ADJ0 = { brightness: 100, contrast: 100, saturate: 100, hue: 0, blur: 0, warmth: 0, vignette: 0, sepia: 0, grayscale: 0, fade: 0 };
 const PRESETS = [
@@ -79,6 +80,7 @@ export default function PhotoEditor() {
   const undo = () => setHist((h) => { if (!h.past.length) return h; const prev = h.past.at(-1); const cur = doc; setDoc(prev); return { past: h.past.slice(0, -1), future: [cur, ...h.future] }; });
   const redo = () => setHist((h) => { if (!h.future.length) return h; const nxt = h.future[0]; const cur = doc; setDoc(nxt); return { past: [...h.past, cur], future: h.future.slice(1) }; });
   const open = async (f) => { const url = URL.createObjectURL(f); try { const img = await loadImg(url); const c = canvasOf(img.naturalWidth, img.naturalHeight); c.getContext('2d').drawImage(img, 0, 0); setDoc({ base: c, adj: { ...ADJ0 }, layers: [] }); setHist({ past: [], future: [] }); setName(baseName(f.name)); setSrcSize(f.size); setSel(null); setCrop(null); setTool('move'); } finally { URL.revokeObjectURL(url); } };
+  useEffect(() => { const f = takePending('files')?.files[0]; if (f) open(f); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const rendered = useMemo(() => (doc ? compose(doc.base, doc.adj, doc.layers, { sel: tool === 'move' ? sel : null, crop: tab === 'crop' ? crop : null }) : null), [doc, sel, crop, tab, tool]);
   useEffect(() => { const v = view.current; if (!v || !rendered) return; v.width = rendered.width; v.height = rendered.height; v.getContext('2d').drawImage(rendered, 0, 0); }, [rendered]);
   useEffect(() => { if (tab === 'crop' && doc && !crop) setCrop([0, 0, doc.base.width, doc.base.height]); if (tab !== 'crop') setCrop(null); }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps

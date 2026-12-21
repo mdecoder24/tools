@@ -26,9 +26,6 @@ export function getIcon(name) {
   return ICONS[name] || ICONS.Wrench;
 }
 
-export const QUICK = ['photo-editor', 'image-compress', 'image-convert', 'pdf-merge', 'pdf-split', 'pdf-compress',
-  'csv-studio', 'json-formatter', 'password-generator', 'unit-converter', 'zip-create', 'word-counter'];
-
-export const MOST_USED = ['photo-editor', 'image-compress', 'image-convert', 'pdf-merge', 'pdf-editor', 'pdf-compress',
-  'pdf-split', 'pdf-unlock', 'json-formatter', 'regex-tester', 'diff-checker', 'qr-generator', 'password-generator',
-  'uuid-generator', 'base64', 'timestamp-converter'];
+/** Hand-picked for the home page (usage is not tracked). */
+export const POPULAR = ['image-compress', 'pdf-merge', 'photo-editor', 'pdf-editor', 'image-convert', 'pdf-compress',
+  'qr-generator', 'invoice-generator', 'json-formatter', 'password-generator', 'unit-converter', 'word-counter'];

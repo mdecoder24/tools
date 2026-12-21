@@ -1,42 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
-import { TOOLS_LIST, CATEGORIES } from '../data/catalog.js';
+import { TOOLS_LIST, CATEGORIES, POPULAR, TOOL_BY_SLUG } from '../data/catalog.js';
 import { CatChip, catName } from './ui.jsx';
-
-function score(t, q) {
-  const n = t.name.toLowerCase();
-  if (n === q) return 100;
-  if (n.startsWith(q)) return 80;
-  if (n.includes(q)) return 60;
-  if (t.slug.includes(q)) return 40;
-  if (t.desc.toLowerCase().includes(q)) return 20;
-  return 0;
-}
+import { searchTools } from '../lib/search.js';
+import { useRecent } from '../lib/store.js';
 
 export default function CommandPalette({ open, onClose }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
+  const recent = useRecent();
   const nav = useNavigate();
   const inputRef = useRef(null);
   const listRef = useRef(null);
 
   useEffect(() => {
-    if (open) { setQ(''); setSel(0); setTimeout(() => inputRef.current?.focus(), 0); }
+    if (!open) return undefined;
+    const before = document.activeElement;
+    setQ(''); setSel(0); inputRef.current?.focus();
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = ''; before?.focus?.({ preventScroll: true }); };
   }, [open]);
 
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
     const cats = CATEGORIES.filter((c) => !s || c.name.toLowerCase().includes(s))
       .map((c) => ({ kind: 'cat', key: c.id, to: `/${c.id}/`, name: c.name, sub: `${c.tools.length} tools`, cat: c.id, icon: c.icon }));
-    const tools = (s
-      ? TOOLS_LIST.map((t) => [score(t, s), t]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).map(([, t]) => t)
-      : TOOLS_LIST.filter((t) => t.featured))
-      .slice(0, 60)
-      .map((t) => ({ kind: 'tool', key: t.slug, to: `/tools/${t.slug}/`, name: t.name, sub: `${catName(t.cat)} · ${t.desc}`, cat: t.cat, icon: t.icon }));
-    const help = s && /^(g|gu|gui|guid|guide|help|how|manual|faq|start)/.test(s) ? [{ kind: 'page', key: 'guide', to: '/guide/', name: 'How to use Dropkit by Krudex', sub: 'Guide · finding, opening and using tools', cat: 'text', icon: 'BookOpen' }] : [];
+    const start = [...new Set([...recent.map((r) => r.slug).slice(0, 4), ...POPULAR])].map((x) => TOOL_BY_SLUG[x]).filter(Boolean);
+    const tools = (s ? searchTools(TOOLS_LIST, s).slice(0, 60) : start)
+      .map((t) => ({ kind: 'tool', key: t.slug, to: `/tools/${t.slug}/`, name: t.name, sub: `${catName(t.cat)}: ${t.desc}`, cat: t.cat, icon: t.icon }));
+    const help = s && /^(g|gu|gui|guid|guide|help|how|manual|faq|start)/.test(s) ? [{ kind: 'page', key: 'guide', to: '/guide/', name: 'How to use Dropkit by Krudex', sub: 'Finding, opening and using tools', cat: 'text', icon: 'BookOpen' }] : [];
     return [...help, ...tools, ...cats.slice(0, s ? 4 : 12)];
-  }, [q]);
+  }, [q, recent]);
 
   useEffect(() => {
     listRef.current?.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
@@ -53,15 +48,16 @@ export default function CommandPalette({ open, onClose }) {
 
   return (
     <div className="cmdk-back" onMouseDown={onClose}>
-      <div className="cmdk" role="dialog" aria-label="Search tools" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="cmdk" role="dialog" aria-modal="true" aria-label="Search tools" onMouseDown={(e) => e.stopPropagation()}>
         <Search className="search-ic" size={18} />
-        <input ref={inputRef} value={q} placeholder={`Search ${TOOLS_LIST.length} tools…`}
+        <input ref={inputRef} value={q} role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-label="Search tools" aria-activedescendant={results[sel] ? `cmdk-${sel}` : undefined} autoComplete="off" spellCheck={false} placeholder={`Search ${TOOLS_LIST.length} tools…`}
           onChange={(e) => { setQ(e.target.value); setSel(0); }} onKeyDown={onKey} />
-        <ul ref={listRef}>
-          {results.length === 0 && <li style={{ padding: 20, color: 'var(--ink-3)' }}>No tools match “{q}”.</li>}
+        <button className="cmdk-close" onClick={onClose}>Close</button>
+        <ul ref={listRef} id="cmdk-list" role="listbox" aria-label="Results">
+          {results.length === 0 && <li className="none"><b>No tools match “{q}”</b>Try a simpler word, like “resize”, “merge” or “convert”.</li>}
           {results.map((r, i) => (
-            <li key={r.kind + r.key}>
-              <Link to={r.to} className={i === sel ? 'sel' : ''} onClick={onClose} onMouseEnter={() => setSel(i)}>
+            <li key={r.kind + r.key} role="option" id={`cmdk-${i}`} aria-selected={i === sel}>
+              <Link to={r.to} tabIndex={-1} className={i === sel ? 'sel' : ''} onClick={onClose} onMouseEnter={() => setSel(i)}>
                 <CatChip cat={r.cat} icon={r.icon} size={15} />
                 <span style={{ minWidth: 0 }}>
                   <b>{r.name}</b>

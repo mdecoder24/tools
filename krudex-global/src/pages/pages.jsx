@@ -1,17 +1,21 @@
 import { Component, Suspense, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { Star, Shuffle, Hammer, ArrowLeft, Trash2 } from 'lucide-react';
-import { CAT_BY_ID, CATEGORIES, TOOL_BY_SLUG, TOOLS_LIST } from '../data/catalog.js';
-import { CatChip, CopyBtn, ToolCard, toast } from '../components/ui.jsx';
+import { Link, useOutletContext, useParams } from 'react-router-dom';
+import { Star, Search, ShieldCheck, Trash2, Mail } from 'lucide-react';
+import { CAT_BY_ID, POPULAR, TOOL_BY_SLUG, TOTAL } from '../data/catalog.js';
+import { CatChip, CopyBtn, PageHead, ToolGrid, toast } from '../components/ui.jsx';
 import { Topbar } from '../components/Layout.jsx';
-import { CategoryBlock } from './Home.jsx';
 import AdSlot, { ADS_ON } from '../components/AdSlot.jsx';
 import { IMPLEMENTED } from '../tools/registry.js';
-import { clearFavorites, clearRecent, clearToolData, pushRecent, setThemePref, toggleFavorite, useFavorites, useRecent, useThemePref, timeAgo } from '../lib/store.js';
+import { relatedTools, searchTools } from '../lib/search.js';
+import { CONTACT_EMAIL } from '../lib/site.js';
+import { clearFavorites, clearRecent, clearToolData, pushRecent, setThemePref, toggleFavorite, useFavorites, useRecent, useThemePref } from '../lib/store.js';
 
 function useTitle(t) {
   useEffect(() => { document.title = t; }, [t]);
 }
+
+/** Best-known tools first; the rest keep their catalog order. */
+const rank = (t) => (t.featured ? 1 : 0) + (POPULAR.includes(t.slug) ? 2 : 0);
 
 export function CategoryPage() {
   const { cat: id } = useParams();
@@ -20,20 +24,27 @@ export function CategoryPage() {
 
 function CategoryView({ id }) {
   const cat = CAT_BY_ID[id];
+  const { openPalette } = useOutletContext();
   const [q, setQ] = useState('');
   useTitle(cat ? `${cat.title} | Dropkit by Krudex` : 'Not found | Dropkit by Krudex');
   if (!cat) return <NotFound />;
-  const s = q.toLowerCase();
-  const filtered = s ? cat.tools.filter((t) => (t.name + t.desc).toLowerCase().includes(s)) : null;
+  const shown = q.trim() ? searchTools(cat.tools, q) : [...cat.tools].sort((a, b) => rank(b) - rank(a));
   return (
     <>
-      <Topbar />
-      <div className="content">
-        <input className="field filter" placeholder={`Filter ${cat.tools.length} ${cat.name} tools…`} value={q} onChange={(e) => setQ(e.target.value)} />
-        {filtered ? (
-          <ul className="tool-grid" data-cat={cat.id}>{filtered.map((t) => <ToolCard key={t.slug} tool={t} />)}</ul>
-        ) : (
-          <CategoryBlock cat={cat} index={CATEGORIES.indexOf(cat)} full />
+      <Topbar crumbs={[[cat.name]]} />
+      <div className="content" data-cat={cat.id}>
+        <PageHead title={cat.title} desc={cat.desc}><CatChip cat={cat.id} icon={cat.icon} size={30} /></PageHead>
+        <div className="filter">
+          <Search size={17} aria-hidden="true" />
+          <input className="field" type="search" aria-label={`Filter ${cat.title}`} placeholder={`Filter ${cat.tools.length} tools`} value={q} onChange={(e) => setQ(e.target.value)} />
+          {q.trim() && <span role="status">{shown.length === 1 ? '1 match' : `${shown.length} matches`}</span>}
+        </div>
+        {shown.length ? <ToolGrid tools={shown} /> : (
+          <div className="empty">
+            <h2>No {cat.name} tool matches “{q}”</h2>
+            <p>It may be in another category.</p>
+            <div className="row"><button className="btn btn-primary" onClick={openPalette}><Search size={15} />Search all {TOTAL} tools</button><button className="btn btn-secondary" onClick={() => setQ('')}>Clear filter</button></div>
+          </div>
         )}
         <AdSlot place="category" />
       </div>
@@ -47,83 +58,86 @@ export function ToolPage() {
   const favs = useFavorites();
   useTitle(tool ? `${tool.name} | Free, No Sign-up | Dropkit by Krudex` : 'Not found | Dropkit by Krudex');
   useEffect(() => { if (tool) pushRecent(tool.slug); }, [tool]);
-  const related = useMemo(() => (tool ? CAT_BY_ID[tool.cat].tools.filter((t) => t.slug !== tool.slug).slice(0, 8) : []), [tool]);
+  const related = useMemo(() => (tool ? relatedTools(tool) : []), [tool]);
   if (!tool) return <NotFound />;
   const Impl = IMPLEMENTED[slug];
+  const cat = CAT_BY_ID[tool.cat];
   const fav = favs.includes(slug);
   return (
-    <div data-cat={tool.cat} style={{ display: 'flex', flexDirection: 'column', minHeight: '100%' }}>
-      <Topbar>
-        <div className="tool-top">
-          <CatChip cat={tool.cat} icon={tool.icon} size={18} />
-          <div className="t"><small>{CAT_BY_ID[tool.cat].name}</small><b>{tool.name}</b></div>
-          <button className={`icon-btn star ${fav ? 'on' : ''}`} style={{ border: 0, background: 'none' }} aria-pressed={fav}
-            aria-label={fav ? 'Remove from favorites' : 'Add to favorites'} onClick={() => toggleFavorite(slug)}><Star size={17} /></button>
-          <a href="#related" className="crumb" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Shuffle size={14} />Related</a>
-        </div>
-      </Topbar>
-      <div className={`tool-wrap ${Impl?.wide ? 'wide' : ''}`}>
+    <>
+      <Topbar crumbs={[[cat.name, `/${cat.id}/`], [tool.name]]} />
+      <div className={`tool-wrap ${Impl?.wide ? 'wide' : ''}`} data-cat={tool.cat}>
+        <header className="tool-head">
+          <CatChip cat={tool.cat} icon={tool.icon} size={24} />
+          <div className="grow">
+            <h1>{tool.name}</h1>
+            <p>{tool.desc}</p>
+          </div>
+          <button className={`btn btn-secondary fav ${fav ? 'on' : ''}`} aria-pressed={fav} aria-label={fav ? 'Remove from favorites' : 'Add to favorites'}
+            onClick={() => { toggleFavorite(slug); toast(fav ? 'Removed from favorites' : 'Added to favorites'); }}><Star size={16} /><span>Favorite</span></button>
+        </header>
         {Impl ? (
           <ToolBoundary key={slug}>
-            <Suspense fallback={<div className="muted">Loading…</div>}>
+            <Suspense fallback={<div className="loading" role="status">Opening {tool.name}…</div>}>
               <Impl.Component tool={tool} />
             </Suspense>
           </ToolBoundary>
         ) : (
-          <div className="coming">
-            <CatChip cat={tool.cat} icon={tool.icon} size={32} />
-            <h1>{tool.name}</h1>
-            <p>{tool.desc}.</p>
-            <p style={{ marginTop: 18, display: 'inline-flex', gap: 8, alignItems: 'center' }}><Hammer size={15} />This tool is being built. Star it to find it fast when it ships.</p>
-            <div className="row" style={{ justifyContent: 'center', marginTop: 20 }}>
-              <button className="btn btn-primary" onClick={() => toggleFavorite(slug)}><Star size={15} />{fav ? 'Starred' : 'Star this tool'}</button>
-              <Link className="btn btn-secondary" to={`/${tool.cat}/`}><ArrowLeft size={15} />All {CAT_BY_ID[tool.cat].name} tools</Link>
-            </div>
+          <div className="empty">
+            <h2>This tool isn’t ready yet</h2>
+            <p>Add it to your favorites to find it quickly once it opens.</p>
+            <div className="row"><Link className="btn btn-primary" to={`/${cat.id}/`}>See other {cat.name} tools</Link></div>
           </div>
         )}
+        <p className="local-note"><ShieldCheck size={16} aria-hidden="true" />Runs on your device. Your files and text are not uploaded.</p>
         <AdSlot place="tool" />
-        <section id="related" style={{ marginTop: 56 }}>
-          <div className="section-title"><h2 style={{ fontSize: 18 }}>Related tools</h2><span className="rule" /></div>
-          <ul className="tool-grid">{related.map((t) => <ToolCard key={t.slug} tool={t} />)}</ul>
+        <section className="section" id="related">
+          <div className="section-title"><h2>Related tools</h2><Link to={`/${cat.id}/`}>All {cat.name} tools</Link></div>
+          <ToolGrid tools={related} />
         </section>
       </div>
-      <footer className="statusbar"><span className="dot">Processed on this device</span><span>Runs in this browser · nothing uploaded</span></footer>
-    </div>
+    </>
   );
 }
 
 export function RecentPage() {
-  const recent = useRecent();
+  const tools = useRecent().map((r) => TOOL_BY_SLUG[r.slug]).filter(Boolean);
   useTitle('Recent | Dropkit by Krudex');
   return (
     <>
-      <Topbar />
+      <Topbar crumbs={[['Recent']]} />
       <div className="content">
-        <div className="cat-head"><h2>Recent</h2>{recent.length > 0 && <button className="btn btn-secondary" style={{ marginLeft: 'auto' }} onClick={clearRecent}><Trash2 size={14} />Clear</button>}</div>
-        {recent.length === 0 ? <div className="empty"><h4>Nothing here yet</h4>Tools you open will show up here.</div> : (
-          <>
-            <p className="muted" style={{ marginBottom: 12 }}>Last opened {timeAgo(recent[0].at)}</p>
-            <ul className="tool-grid">{recent.map((r) => TOOL_BY_SLUG[r.slug] && <ToolCard key={r.slug} tool={TOOL_BY_SLUG[r.slug]} />)}</ul>
-          </>
-        )}
+        <PageHead title="Recent" desc="The last 30 tools you opened. This list is kept only in this browser.">
+          {tools.length > 0 && <button className="btn btn-secondary" onClick={() => { clearRecent(); toast('History cleared'); }}><Trash2 size={15} />Clear history</button>}
+        </PageHead>
+        {tools.length ? <ToolGrid tools={tools} /> : <EmptyList title="You haven’t opened a tool yet">Open any tool and it will be listed here next time.</EmptyList>}
       </div>
     </>
   );
 }
 
 export function FavoritesPage() {
-  const favs = useFavorites();
+  const tools = useFavorites().map((s) => TOOL_BY_SLUG[s]).filter(Boolean);
   useTitle('Favorites | Dropkit by Krudex');
   return (
     <>
-      <Topbar />
+      <Topbar crumbs={[['Favorites']]} />
       <div className="content">
-        <div className="cat-head"><h2>Favorites</h2></div>
-        {favs.length === 0 ? <div className="empty"><h4>No favorites yet</h4>Tap the star on any tool to pin it here.</div> : (
-          <ul className="tool-grid">{favs.map((s) => TOOL_BY_SLUG[s] && <ToolCard key={s} tool={TOOL_BY_SLUG[s]} />)}</ul>
-        )}
+        <PageHead title="Favorites" desc="Tools you marked with a star. They also show on the home page." />
+        {tools.length ? <ToolGrid tools={tools} /> : <EmptyList title="No favorites yet">Open a tool you use often and press <b>Favorite</b> at the top.</EmptyList>}
       </div>
     </>
+  );
+}
+
+function EmptyList({ title, children }) {
+  const { openPalette } = useOutletContext();
+  return (
+    <div className="empty">
+      <h2>{title}</h2>
+      <p>{children}</p>
+      <div className="row"><button className="btn btn-primary" onClick={openPalette}><Search size={15} />Search tools</button><Link to="/" className="btn btn-secondary">Go to home page</Link></div>
+    </div>
   );
 }
 
@@ -132,13 +146,13 @@ export function SettingsPage() {
   useTitle('Settings | Dropkit by Krudex');
   return (
     <>
-      <Topbar />
+      <Topbar crumbs={[['Settings']]} />
       <div className="content" style={{ maxWidth: 720 }}>
-        <div className="cat-head"><h2>Settings</h2></div>
+        <PageHead title="Settings" />
         <div className="panel">
           <span className="label">Theme</span>
           <div className="tabs" style={{ maxWidth: 360 }}>
-            {['system', 'light', 'dark'].map((t) => <button key={t} className={theme === t ? 'on' : ''} onClick={() => setThemePref(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}
+            {['system', 'light', 'dark'].map((t) => <button key={t} aria-pressed={theme === t} className={theme === t ? 'on' : ''} onClick={() => setThemePref(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}
           </div>
         </div>
         <div className="panel">
@@ -159,9 +173,9 @@ export function TextPage({ kind }) {
   useTitle(`${isPrivacy ? 'Privacy' : 'Contact'} | Dropkit by Krudex`);
   return (
     <>
-      <Topbar />
+      <Topbar crumbs={[[isPrivacy ? 'Privacy' : 'Contact']]} />
       <div className="content" style={{ maxWidth: 720 }}>
-        <div className="cat-head"><h2>{isPrivacy ? 'Privacy' : 'Contact'}</h2></div>
+        <PageHead title={isPrivacy ? 'Privacy' : 'Contact'} />
         {isPrivacy ? (
           <div className="panel stack">
             <p>Dropkit by Krudex tools run entirely in your browser. Files you open are processed on your device and are never uploaded to a server.</p>
@@ -177,8 +191,12 @@ export function TextPage({ kind }) {
           </div>
         ) : (
           <div className="panel stack">
-            <p>Questions, bug reports, or a tool you’d like us to build? We’d love to hear from you.</p>
-            <p className="muted">Add your contact address or form here.</p>
+            {CONTACT_EMAIL ? (
+              <>
+                <p>Questions, bug reports or a tool you’d like us to build: send us an email.</p>
+                <div className="row"><a className="btn btn-primary" href={`mailto:${CONTACT_EMAIL}`}><Mail size={15} />{CONTACT_EMAIL}</a><CopyBtn text={CONTACT_EMAIL} label="Copy address" /></div>
+              </>
+            ) : <p>We don’t have a public contact address yet. Please check back soon.</p>}
           </div>
         )}
       </div>
@@ -192,17 +210,20 @@ export function SupportPage() {
   useTitle('Support | Dropkit by Krudex');
   return (
     <>
-      <Topbar />
+      <Topbar crumbs={[['Support']]} />
       <div className="content" style={{ maxWidth: 720 }}>
-        <div className="cat-head"><h2>Support Dropkit by Krudex</h2></div>
-        <p className="muted" style={{ marginBottom: 14 }}>If these tools save you time, you can help keep them running.</p>
+        <PageHead title="Support Dropkit" desc="Every tool is free. If they save you time, you can help keep them running." />
         <div className="panel stack">
-          <span className="label">Payment options</span>
-          <h3>1. UPI</h3>
-          {/* public/upi-qr.svg encodes UPI_ID: regenerate it if the ID changes */}
-          <img src="/upi-qr.svg" width="240" height="240" alt={`UPI QR code for ${UPI_ID}`} style={{ maxWidth: '100%', background: '#fff', borderRadius: 8 }} />
-          <p>Scan with any UPI app, or pay to this UPI ID:</p>
-          <div className="row"><b style={{ overflowWrap: 'anywhere' }}>{UPI_ID}</b><CopyBtn text={UPI_ID} label="Copy UPI ID" small /></div>
+          <h2>1. UPI</h2>
+          <div className="pay">
+            {/* public/upi-qr.svg encodes UPI_ID: regenerate it if the ID changes */}
+            <img src="/upi-qr.svg" width="220" height="220" alt={`UPI QR code for ${UPI_ID}`} />
+            <div className="stack">
+              <p>Scan the code with any UPI app. On your phone, copy the UPI ID and paste it into your app.</p>
+              <p className="upi">{UPI_ID}</p>
+              <CopyBtn text={UPI_ID} label="Copy UPI ID" />
+            </div>
+          </div>
         </div>
       </div>
     </>
@@ -210,13 +231,13 @@ export function SupportPage() {
 }
 
 export function NotFound() {
+  useTitle('Page not found | Dropkit by Krudex');
   return (
     <>
-      <Topbar />
-      <div className="content coming">
-        <h1>Page not found</h1>
-        <p>Try searching: there are {TOOLS_LIST.length} tools.</p>
-        <Link to="/" className="btn btn-primary" style={{ marginTop: 18 }}>Go home</Link>
+      <Topbar crumbs={[['Not found']]} />
+      <div className="content">
+        <PageHead title="Page not found" />
+        <EmptyList title="There’s nothing at this address">The link may be old or mistyped. Search for the tool by name instead.</EmptyList>
       </div>
     </>
   );

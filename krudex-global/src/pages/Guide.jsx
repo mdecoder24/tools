@@ -6,6 +6,7 @@ import { CATEGORIES, TOOL_BY_SLUG, TOTAL } from '../data/catalog.js';
 import { CatChip } from '../components/ui.jsx';
 import { Topbar } from '../components/Layout.jsx';
 import { ADS_ON } from '../components/AdSlot.jsx';
+import { CONTACT_EMAIL } from '../lib/site.js';
 
 const T = ({ s, children }) => <Link to={`/tools/${s}/`}>{children ?? TOOL_BY_SLUG[s]?.name ?? s}</Link>;
 const Kbd = ({ children }) => <span className="kbd">{children}</span>;
@@ -23,18 +24,14 @@ const SECTIONS = [
   ['faq', 'Questions'],
 ];
 
-// Mirrors routeForFile() in lib/handoff.js: where the home page "Universal drop" sends each kind of file.
-const DROP_ROUTES = [
-  ['Images (JPG, PNG, WebP, GIF…)', 'image-compress'],
-  ['PDF', 'pdf-merge'],
-  ['JSON', 'json-formatter'],
-  ['CSV or TSV spreadsheets', 'csv-studio'],
-  ['ZIP archives', 'zip-tool'],
-  ['Audio', 'audio-inspector'],
-  ['Video', 'video-frames'],
-  ['Fonts (TTF, OTF, WOFF)', 'file-inspector'],
-  ['Text (TXT, MD, LOG…)', 'word-counter'],
-  ['Anything else', 'hash-generator'],
+// Examples of what the home page offers for each kind of file; the full lists are in lib/handoff.js.
+const DROP_EXAMPLES = [
+  ['A photo', ['image-compress', 'image-convert', 'image-crop', 'photo-editor']],
+  ['A PDF', ['pdf-editor', 'pdf-compress', 'pdf-split', 'pdf-sign']],
+  ['Several PDFs', ['pdf-merge', 'pdf-organizer', 'pdf-compare']],
+  ['A CSV or JSON file', ['csv-studio', 'csv-chart', 'json-formatter']],
+  ['A video or audio file', ['video-trim', 'video-to-gif', 'audio-trimmer']],
+  ['A ZIP file', ['zip-browser', 'zip-tool']],
 ];
 
 const TROUBLE = [
@@ -52,9 +49,8 @@ export default function Guide() {
   useEffect(() => { document.title = 'How to use our tools | Dropkit by Krudex'; }, []);
   return (
     <>
-      <Topbar />
+      <Topbar crumbs={[['How to use']]} />
       <div className="content guide">
-        <div className="eyebrow" style={{ marginBottom: 8 }}>Guide</div>
         <h1 className="guide-title">How to use Dropkit by Krudex</h1>
         <p className="guide-lead">{TOTAL} free tools for images, PDFs, data, code, files and more. Everything runs inside your browser: your files are never uploaded, and you don’t need an account. This page takes about five minutes to read.</p>
 
@@ -71,20 +67,20 @@ export default function Guide() {
             <li><b>Give it your file or text.</b> Drop a file on the page, press <b>Choose file</b>, or type and paste into the box.</li>
             <li><b>Get the result.</b> Press <b>Copy</b> or <b>Download</b>. Nothing was sent anywhere: the work happened on your device.</li>
           </ol>
-          <p>Not sure where to start? Drop any file on the <Link to="/">home page</Link> and the site opens a tool that fits it.</p>
+          <p>Not sure which tool you need? Drop the file on the <Link to="/">home page</Link> and pick what you want to do with it.</p>
         </section>
 
         <section id="find" className="panel prose">
           <h2><Search size={18} /> Find a tool</h2>
           <ul>
-            <li><b>Search.</b> Press <Kbd>⌘</Kbd> <Kbd>K</Kbd> / <Kbd>Ctrl</Kbd> <Kbd>K</Kbd> anywhere, or click <b>Search everything</b> at the top of the sidebar. Use <Kbd>↑</Kbd> <Kbd>↓</Kbd> to move, <Kbd>↵</Kbd> to open and <Kbd>esc</Kbd> to close.</li>
-            <li><b>Browse by category.</b> The sidebar lists every category with its number of tools. Each category page has a filter box at the top.</li>
-            <li><b>Home page shortcuts.</b> <i>Quick actions</i> and <i>Most used</i> hold the tools people reach for most often.</li>
-            <li><b>Related tools.</b> The bottom of every tool page suggests similar tools, and the <b>Related</b> link in the header jumps there.</li>
+            <li><b>Search.</b> Press <Kbd>⌘</Kbd> <Kbd>K</Kbd> / <Kbd>Ctrl</Kbd> <Kbd>K</Kbd> anywhere, or press <b>Search tools</b> in the sidebar (on a phone, the magnifying glass at the top). Use <Kbd>↑</Kbd> <Kbd>↓</Kbd> to move, <Kbd>↵</Kbd> to open and <Kbd>esc</Kbd> to close.</li>
+            <li><b>Browse by category.</b> The sidebar lists every category with its number of tools. Each category page has a filter box.</li>
+            <li><b>Home page shortcuts.</b> <i>Popular tools</i> lists common picks, with your favorites and recently used tools above it.</li>
+            <li><b>Related tools.</b> The bottom of every tool page suggests similar tools.</li>
           </ul>
           <ul className="guide-cats">
             {CATEGORIES.map((c) => (
-              <li key={c.id}><Link to={`/${c.id}/`} data-cat={c.id}><CatChip cat={c.id} icon={c.icon} size={14} /><b>{c.name}</b><span className="muted">{c.tools.length} tools · {c.desc}</span></Link></li>
+              <li key={c.id}><Link to={`/${c.id}/`} data-cat={c.id}><CatChip cat={c.id} icon={c.icon} size={14} /><b>{c.name}</b><span className="muted">{c.tools.length} tools. {c.desc}</span></Link></li>
             ))}
           </ul>
         </section>
@@ -94,13 +90,12 @@ export default function Guide() {
           <h3>Inside a tool</h3>
           <p>Drag your file onto the dashed box, or press <b>Choose file</b>. Tools that work on many files at once (merging PDFs, converting a batch of images) let you add several, and some also take a whole folder with <b>Choose folder</b>. Where order matters, use the arrows next to each file to reorder.</p>
           <h3>From the home page</h3>
-          <p>The <b>Universal drop</b> box on the <Link to="/">home page</Link> works out what your file is and opens a tool for it:</p>
+          <p>Drop a file anywhere on the <Link to="/">home page</Link> and choose what to do with it. The tool opens with your file already loaded. For example:</p>
           <table>
-            <thead><tr><th>You drop</th><th>It opens</th></tr></thead>
-            <tbody>{DROP_ROUTES.map(([k, s]) => <tr key={s}><td>{k}</td><td><T s={s} /></td></tr>)}</tbody>
+            <thead><tr><th>You drop</th><th>You can choose</th></tr></thead>
+            <tbody>{DROP_EXAMPLES.map(([k, list]) => <tr key={k}><td>{k}</td><td>{list.map((s, i) => <span key={s}>{i > 0 && ', '}<T s={s} /></span>)}</td></tr>)}</tbody>
           </table>
-          <p>The <b>Paste</b> button next to it reads your clipboard: a copied image opens in the <T s="image-compress" />, JSON opens in the <T s="json-formatter" />, and any other text opens in the <T s="word-counter" />. Your browser may ask for permission first.</p>
-          <p>Not the tool you wanted? Your file is only loaded into that first tool. Open the right tool and drop the file again.</p>
+          <p><b>Paste</b> works the same way with a copied image or text: press the button, or <Kbd>⌘</Kbd> <Kbd>V</Kbd> / <Kbd>Ctrl</Kbd> <Kbd>V</Kbd>. Your browser may ask for permission first.</p>
         </section>
 
         <section id="use" className="panel prose">
@@ -111,14 +106,13 @@ export default function Guide() {
             <li><b>Some tools have a <Play size={13} /> Run button</b> (for example merging PDFs or extracting video frames), because the work takes a moment. Press it when your files and options are ready.</li>
             <li><b><Copy size={13} /> Copy</b> puts a text result on your clipboard. <b><Download size={13} /> Download</b> saves a file. When a tool makes several files, <b>Download all as ZIP</b> saves them in one go.</li>
             <li><b>Sample</b> and <b>Clear</b> buttons above text boxes fill in example input or empty the box.</li>
-            <li>The <b>Local</b> badge in the top bar and the status line at the bottom of each tool are a reminder that the work happens on this device.</li>
-          </ul>
+                      </ul>
         </section>
 
         <section id="example" className="panel prose">
           <h2>Example: compress a photo</h2>
           <ol>
-            <li>Open the <T s="image-compress" /> (it is in <i>Quick actions</i> on the home page).</li>
+            <li>Open the <T s="image-compress" /> (it is in <i>Popular tools</i> on the home page).</li>
             <li>Drop your photo on the page.</li>
             <li>Pick an output format and move the <b>Quality</b> slider. The size saving updates live, so you can see how much smaller the file gets.</li>
             <li>Press <b>Download</b>. Your original file is not changed.</li>
@@ -129,7 +123,7 @@ export default function Guide() {
         <section id="yours" className="panel prose">
           <h2><Star size={18} /> Favorites, history and theme</h2>
           <ul>
-            <li><b>Favorites.</b> Press the star next to a tool’s name. Starred tools appear under <i>Your tools</i> on the home page and on the <Link to="/favorites/">Favorites</Link> page.</li>
+            <li><b>Favorites.</b> Press <b>Favorite</b> at the top of a tool. Favorites appear on the home page and on the <Link to="/favorites/">Favorites</Link> page.</li>
             <li><b>Recent.</b> The last 30 tools you opened are listed on the <Link to="/recent/">Recent</Link> page and on the home page.</li>
             <li><b>Theme.</b> The sun/moon button in the top bar switches between light and dark. In <Link to="/settings/">Settings</Link> you can also follow your system’s setting.</li>
             <li><b>Clearing data.</b> <Link to="/settings/">Settings</Link> has buttons to clear favorites and history, and to clear saved drafts and tool settings.</li>
@@ -178,7 +172,7 @@ export default function Guide() {
           <h3>Does it work on my phone?</h3>
           <p>Yes. Tap the menu button at the top left to open the sidebar. Heavy jobs such as long videos or very large PDFs run faster on a computer.</p>
           <h3>A tool I need is missing, or something is wrong</h3>
-          <p>Tell us on the <Link to="/contact/">contact page</Link>. Requests and bug reports help decide what gets built next.</p>
+          {CONTACT_EMAIL ? <p>Tell us on the <Link to="/contact/">contact page</Link>. Requests and bug reports help decide what gets built next.</p> : <p>Try searching with a different word first: many tools do more than their name says.</p>}
         </section>
 
         <div className="row" style={{ marginTop: 24 }}>

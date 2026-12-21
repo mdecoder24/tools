@@ -13,7 +13,7 @@ export function Field({ o, value, onChange }) {
   if (o.type === 'select') {
     const opts = o.options.map((x) => (Array.isArray(x) ? x : [x, x]));
     control = opts.length <= (o.tabs ?? 4) && !o.dropdown
-      ? <div className="tabs">{opts.map(([v, l]) => <button key={v} type="button" className={String(value) === String(v) ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>)}</div>
+      ? <div className="tabs">{opts.map(([v, l]) => <button key={v} type="button" aria-pressed={String(value) === String(v)} className={String(value) === String(v) ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>)}</div>
       : <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
   } else if (o.type === 'range') {
     control = <input id={id} type="range" min={o.min} max={o.max} step={o.step ?? 1} value={value} onChange={(e) => onChange(+e.target.value)} />;
@@ -76,7 +76,7 @@ export function Output({ res, label = 'Output', downloadName, minHeight = 260 })
     <div key="rows" className="panel">
       {res.rowsTitle && <span className="label">{res.rowsTitle}</span>}
       <ul className="out-list">{res.rows.filter(Boolean).map(([k, v], i) => (
-        <li key={i}><b style={{ minWidth: 190, fontFamily: 'var(--font-sans)', fontWeight: 650 }}>{k}</b><span>{v == null ? '—' : String(v)}</span>{v != null && String(v) !== '' && <CopyBtn text={String(v)} label="" small />}</li>
+        <li key={i}><b className="k">{k}</b><span>{v == null ? '—' : String(v)}</span>{v != null && String(v) !== '' && <CopyBtn text={String(v)} label="" small />}</li>
       ))}</ul>
     </div>);
   if (res.table) parts.push(<DataTable key="table" {...res.table} />);

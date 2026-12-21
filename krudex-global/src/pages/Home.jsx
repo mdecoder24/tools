@@ -1,213 +1,169 @@
-import { useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Coffee, Mail, Plus, ClipboardPaste, Users, ArrowRight, Star, ShieldCheck, Zap, WifiOff, Lock, Gift, Sparkles, BookOpen } from 'lucide-react';
-import { CATEGORIES, TOOL_BY_SLUG, TOTAL, QUICK, MOST_USED } from '../data/catalog.js';
-import { CatChip, ToolCard, SectionTitle, catName } from '../components/ui.jsx';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useOutletContext } from 'react-router-dom';
+import { ClipboardPaste, FolderOpen, Search, X } from 'lucide-react';
+import { CATEGORIES, TOOL_BY_SLUG, TOTAL, POPULAR } from '../data/catalog.js';
+import { CatChip, LogoMark, ToolGrid, fmtBytes, toast } from '../components/ui.jsx';
 import { Topbar } from '../components/Layout.jsx';
 import AdSlot, { ADS_ON } from '../components/AdSlot.jsx';
-import { useFavorites, useRecent, timeAgo } from '../lib/store.js';
-import { setPending, routeForFile } from '../lib/handoff.js';
+import { useFavorites, useRecent } from '../lib/store.js';
+import { actionsForFiles, actionsForText, setPending } from '../lib/handoff.js';
+import { CONTACT_EMAIL, MOD_KEY } from '../lib/site.js';
 
-const WHY = [
-  { icon: 'ShieldCheck', cat: 'security', t: 'Private by design', d: 'Files are processed on your device and never uploaded.' },
-  { icon: 'Zap', cat: 'utilities', t: 'Instant', d: 'No queues, no servers, no waiting for uploads.' },
-  { icon: 'WifiOff', cat: 'files', t: 'Keeps working offline', d: 'A tool that is already open keeps working if your connection drops.' },
-  { icon: 'Lock', cat: 'developer', t: 'No sign-up', d: ADS_ON ? 'No account, no email, nothing to install.' : 'No account, no email, no tracking cookies.' },
-  { icon: 'Gift', cat: 'text', t: 'Free forever', d: `${TOTAL} tools, no paywalls or watermarks.` },
-  { icon: 'Sparkles', cat: 'design', t: 'Crafted UI', d: 'Fast, keyboard-friendly tools with light and dark themes.' },
-];
-const WHY_ICONS = { ShieldCheck, Zap, WifiOff, Lock, Gift, Sparkles };
+const toTools = (slugs) => slugs.map((s) => TOOL_BY_SLUG[s]).filter(Boolean);
 
-export default function Home() {
-  const favs = useFavorites();
-  const recent = useRecent();
+/** Drop, choose or paste something, then pick what to do with it. The chosen tool opens with it already loaded. */
+function DropPad() {
   const nav = useNavigate();
   const fileRef = useRef(null);
+  const firstAction = useRef(null);
+  const depth = useRef(0);
   const [drag, setDrag] = useState(false);
+  const [item, setItem] = useState(null); // { kind: 'files', files } | { kind: 'text', text }
 
-  const openFiles = (files) => {
-    if (!files.length) return;
-    const slug = routeForFile(files[0]);
-    setPending({ kind: 'files', files }, slug);
-    nav(`/tools/${slug}/`);
-  };
-  const paste = async () => {
+  const takeFiles = useCallback((files) => { if (files.length) setItem({ kind: 'files', files }); }, []);
+  const takeText = useCallback((text) => { if (text.trim()) setItem({ kind: 'text', text }); }, []);
+
+  // The whole page accepts a drop: a near miss would otherwise make the browser leave the site and open the file.
+  useEffect(() => {
+    const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+    const enter = (e) => { if (hasFiles(e)) { depth.current++; setDrag(true); } };
+    const leave = (e) => { if (hasFiles(e) && --depth.current <= 0) { depth.current = 0; setDrag(false); } };
+    const over = (e) => { if (hasFiles(e)) e.preventDefault(); };
+    const drop = (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth.current = 0; setDrag(false); takeFiles([...e.dataTransfer.files]); };
+    const paste = (e) => {
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (files.length) takeFiles(files); else takeText(e.clipboardData?.getData('text/plain') ?? '');
+    };
+    const on = { dragenter: enter, dragleave: leave, dragover: over, drop, paste };
+    for (const [k, f] of Object.entries(on)) window.addEventListener(k, f);
+    return () => { for (const [k, f] of Object.entries(on)) window.removeEventListener(k, f); };
+  }, [takeFiles, takeText]);
+
+  useEffect(() => { if (item) firstAction.current?.focus({ preventScroll: true }); }, [item]);
+
+  const pasteButton = async () => {
     try {
-      const items = await navigator.clipboard.read();
-      for (const it of items) {
-        const img = it.types.find((t) => t.startsWith('image/'));
-        if (img) {
-          const b = await it.getType(img);
-          return openFiles([new File([b], 'pasted.png', { type: img })]);
-        }
+      for (const it of await navigator.clipboard.read()) {
+        const type = it.types.find((t) => t.startsWith('image/'));
+        if (type) { takeFiles([new File([await it.getType(type)], 'pasted.png', { type })]); return; }
       }
-    } catch { /* fall through to text */ }
-    const text = await navigator.clipboard.readText().catch(() => '');
-    if (!text) return;
-    let slug = 'word-counter';
-    try { JSON.parse(text); slug = 'json-formatter'; } catch { /* not JSON */ }
-    setPending({ kind: 'text', text }, slug);
-    nav(`/tools/${slug}/`);
+    } catch { /* no image access: try text */ }
+    const text = await navigator.clipboard.readText().catch(() => null);
+    if (text === null) toast(`Your browser blocked the clipboard. Press ${MOD_KEY} V instead.`);
+    else if (!text.trim()) toast('The clipboard is empty. Copy an image or some text first.');
+    else takeText(text);
   };
+
+  const go = (slug) => { setPending(item, slug); nav(`/tools/${slug}/`); };
+
+  if (item) {
+    const files = item.files ?? [];
+    const actions = files.length ? actionsForFiles(files) : actionsForText(item.text);
+    const name = !files.length ? 'Pasted text' : files.length === 1 ? files[0].name : `${files.length} files`;
+    const size = files.length ? fmtBytes(files.reduce((n, f) => n + f.size, 0)) : `${item.text.length.toLocaleString()} characters`;
+    return (
+      <section className={`pad chosen ${drag ? 'drag' : ''}`} aria-label="Choose what to do">
+        <div className="pad-file">
+          <div><b>{name}</b><span>{size}</span></div>
+          <button className="btn pad-ghost" onClick={() => setItem(null)}><X size={16} />Start over</button>
+        </div>
+        <h2>What do you want to do?</h2>
+        <ul className="pad-actions">
+          {actions.filter(([s]) => TOOL_BY_SLUG[s]).map(([slug, label], i) => (
+            <li key={slug}>
+              <button ref={i ? undefined : firstAction} onClick={() => go(slug)}>
+                <CatChip cat={TOOL_BY_SLUG[slug].cat} icon={TOOL_BY_SLUG[slug].icon} size={18} />
+                <span><b>{label}</b><small>{TOOL_BY_SLUG[slug].name}</small></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
+
+  return (
+    <section className={`pad ${drag ? 'drag' : ''}`} aria-label="Open a file">
+      <div className="pad-body">
+        <h2>{drag ? 'Let go to open it' : 'Drop a file here'}</h2>
+        <p>Photos, PDFs, spreadsheets, audio, video, code or plain text.</p>
+        <div className="row">
+          <button className="btn btn-lg pad-main" onClick={() => fileRef.current.click()}><FolderOpen size={18} />Choose file</button>
+          <button className="btn btn-lg pad-ghost" onClick={pasteButton}><ClipboardPaste size={18} />Paste</button>
+        </div>
+        <input ref={fileRef} type="file" hidden multiple onChange={(e) => { takeFiles([...e.target.files]); e.target.value = ''; }} />
+      </div>
+      <LogoMark className="pad-mark" />
+    </section>
+  );
+}
+
+export default function Home() {
+  const favs = toTools(useFavorites());
+  const recent = toTools(useRecent().map((r) => r.slug));
+  const { openPalette } = useOutletContext();
+  useEffect(() => { document.title = `Dropkit by Krudex: ${TOTAL} Free Online Tools, No Upload`; }, []);
 
   return (
     <>
       <Topbar />
-      <div className="content">
-        <section className="hero">
-          <div>
-            <div className="hero-meta">
-              <span className="live">Dropkit by Krudex · runs in your browser</span>
-              <span className="badge"><Users size={13} />{TOTAL} tools</span>
-              <Link to="/guide/" className="badge"><BookOpen size={13} />New here? Read the 5-minute guide</Link>
-            </div>
-            <h1>Everything<br />you need.</h1>
-            <h2>Right in your <mark>browser.</mark></h2>
-            <p className="lead">Images. PDFs. Data. Code. Files. <b>All processed directly inside your browser</b>, your files never leave this device.</p>
-            <p className="sub">{TOTAL} free tools to edit photos, compress images, merge and sign PDFs, clean up data, format code and convert files. No sign-up, no install.</p>
-            <div className="cta">
-              <Link to="/support/" className="btn btn-lg btn-yellow"><Coffee size={18} />Support us</Link>
-              <Link to="/contact/" className="btn btn-lg btn-secondary"><Mail size={17} />Contact</Link>
-            </div>
-            <div
-              className={`drop ${drag ? 'drag' : ''}`}
-              onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-              onDragLeave={() => setDrag(false)}
-              onDrop={(e) => { e.preventDefault(); setDrag(false); openFiles([...e.dataTransfer.files]); }}
-            >
-              <span className="tag">Universal drop</span>
-              <div className="plus"><Plus size={34} /></div>
-              <h3>Drop anything</h3>
-              <div style={{ fontWeight: 650, marginTop: 6, color: 'var(--ink-2)' }}>We’ll figure out what it is.</div>
-              <div className="row">
-                <button className="btn btn-lg btn-primary" onClick={() => fileRef.current.click()}>Choose file</button>
-                <button className="btn btn-lg btn-secondary" onClick={paste}><ClipboardPaste size={17} />Paste <span className="kbd" style={{ color: 'inherit' }}>⌘</span><span className="kbd" style={{ color: 'inherit' }}>V</span></button>
-                <span className="safe">Nothing leaves this device</span>
-              </div>
-              <input ref={fileRef} type="file" hidden multiple onChange={(e) => openFiles([...e.target.files])} />
-            </div>
-          </div>
-          <div className="card why">
-            <div className="why-head"><ShieldCheck size={18} />Why Dropkit by Krudex <span className="muted" style={{ fontWeight: 500 }}>· private tools for everyone</span></div>
-            <div className="why-grid">
-              {WHY.map((w) => {
-                const I = WHY_ICONS[w.icon];
-                return (
-                  <div className="why-item" key={w.t}>
-                    <span className="cat-chip" data-cat={w.cat}><I size={18} /></span>
-                    <div><b>{w.t}</b><span>{w.d}</span></div>
-                  </div>
-                );
-              })}
-            </div>
-            <div style={{ padding: 16, display: 'flex', gap: 10, alignItems: 'center', background: 'var(--cat-tint)' }} data-cat="text">
-              <div style={{ flex: 1 }}><b>Want a tool we don’t have?</b><div className="muted" style={{ fontSize: 12.5 }}>Tell us and we’ll build it.</div></div>
-              <Link to="/contact/" className="btn btn-primary">Request a tool <ArrowRight size={14} /></Link>
-            </div>
-          </div>
-        </section>
+      <div className="content home">
+        <div className="intro">
+          <h1><span>Drop a file in. </span><span>Pick what to do with it.</span></h1>
+          <p>{TOTAL} free tools for images, PDFs, data, media and more. They run inside your browser, so your files never leave your device.</p>
+        </div>
+
+        <DropPad />
+
+        <button className="big-search" onClick={openPalette}>
+          <Search size={20} /><span className="grow">Or search {TOTAL} tools, like “merge pdf”</span>
+          <span className="keys"><span className="kbd">{MOD_KEY}</span><span className="kbd">K</span></span>
+        </button>
+
+        {favs.length > 0 && (
+          <section className="section">
+            <div className="section-title"><h2>Your favorites</h2>{favs.length > 4 && <Link to="/favorites/">See all {favs.length}</Link>}</div>
+            <ToolGrid tools={favs.slice(0, 4)} />
+          </section>
+        )}
+        {recent.length > 0 && (
+          <section className="section">
+            <div className="section-title"><h2>Recently used</h2>{recent.length > 4 && <Link to="/recent/">See all {recent.length}</Link>}</div>
+            <ToolGrid tools={recent.slice(0, 4)} />
+          </section>
+        )}
 
         <section className="section">
-          <SectionTitle>Quick actions</SectionTitle>
-          <div className="qa-grid">
-            {QUICK.map((s) => TOOL_BY_SLUG[s]).filter(Boolean).map((t) => (
-              <Link key={t.slug} to={`/tools/${t.slug}/`} data-cat={t.cat} className="card press qa">
-                <CatChip cat={t.cat} icon={t.icon} size={18} />{t.name}
-              </Link>
-            ))}
-          </div>
+          <div className="section-title"><h2>Popular tools</h2></div>
+          <div className="popular"><ToolGrid tools={toTools(POPULAR)} /></div>
         </section>
 
-        <section className="section two-col">
-          <div>
-            <SectionTitle right={<Link to="/recent/">All →</Link>}>Recent tools</SectionTitle>
-            {recent.length === 0 ? (
-              <div className="empty"><h4>Nothing here yet</h4>Tools you open show up here so you can pick up where you left off. History is kept only in this browser.</div>
-            ) : (
-              <ul className="tool-grid">{recent.slice(0, 6).map((r) => TOOL_BY_SLUG[r.slug] && <ToolCard key={r.slug} tool={TOOL_BY_SLUG[r.slug]} />)}</ul>
-            )}
-            {recent.length > 0 && <div className="muted" style={{ fontSize: 12, marginTop: 10 }}>Last used {timeAgo(recent[0].at)}</div>}
-          </div>
-          <div>
-            <SectionTitle>Your tools</SectionTitle>
-            {favs.length === 0 ? (
-              <div className="card" style={{ padding: 22 }}>
-                <Star size={22} />
-                <h4 style={{ fontSize: 16, margin: '12px 0 6px' }}>Pin your favorites</h4>
-                <span className="muted">Tap the star on any tool to keep it here. Favorites are stored in this browser.</span>
-              </div>
-            ) : (
-              <ul className="tool-grid">{favs.slice(0, 6).map((s) => TOOL_BY_SLUG[s] && <ToolCard key={s} tool={TOOL_BY_SLUG[s]} />)}</ul>
-            )}
-          </div>
-        </section>
-
-        <section className="section most">
-          <div>
-            <span className="eyebrow">Curated</span>
-            <h2>Most used</h2>
-            <p className="muted">The tools people reach for every day. Hand-picked, we don’t track usage.</p>
-          </div>
-          <div className="card rank">
-            {MOST_USED.map((s) => TOOL_BY_SLUG[s]).filter(Boolean).map((t, i) => (
-              <Link key={t.slug} to={`/tools/${t.slug}/`}>
-                <span className="n">{String(i + 1).padStart(2, '0')}</span>
-                <CatChip cat={t.cat} icon={t.icon} size={15} />
-                <span><b>{t.name}</b><small>{catName(t.cat)}</small></span>
-              </Link>
-            ))}
-          </div>
-        </section>
+        <AdSlot place="home" />
 
         <section className="section">
-          <SectionTitle>Browse {TOTAL} tools</SectionTitle>
-          <div className="browse-grid">
+          <div className="section-title"><h2>Browse by category</h2></div>
+          <ul className="browse-grid">
             {CATEGORIES.map((c) => (
-              <Link key={c.id} to={`/${c.id}/`} data-cat={c.id} className="card press browse">
-                <div className="top"><CatChip cat={c.id} icon={c.icon} size={18} /><span className="num">{c.tools.length}</span></div>
-                <b>{c.name}</b>
-              </Link>
+              <li key={c.id}>
+                <Link to={`/${c.id}/`} data-cat={c.id} className="browse">
+                  <CatChip cat={c.id} icon={c.icon} size={22} />
+                  <b>{c.name}</b>
+                  <span>{c.desc}</span>
+                  <small>{c.tools.length} tools</small>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
 
-        {CATEGORIES.map((c, i) => <CategoryBlock key={c.id} cat={c} index={i} />).flatMap((el, i) => (i === 2 ? [el, <AdSlot key="ad" place="home" />] : [el]))}
+        <section className="section facts">
+          <div><h3>Your files stay with you</h3><p>Tools open your files on your own device. Nothing is uploaded, so there is no queue either.</p></div>
+          <div><h3>Free, without an account</h3><p>{ADS_ON ? 'No sign-up, no paywall and no watermarks. Ads pay for the site.' : 'No sign-up, no paywall, no watermarks and no tracking cookies.'}</p></div>
+          <div><h3>Works if you go offline</h3><p>A tool that is already open keeps working when your connection drops.</p></div>
+          {CONTACT_EMAIL && <div><h3>Missing a tool?</h3><p><Link to="/contact/">Tell us what you need</Link> and we’ll look at building it.</p></div>}
+        </section>
       </div>
     </>
-  );
-}
-
-export function CategoryBlock({ cat, index, full }) {
-  const featured = cat.tools.filter((t) => t.featured).slice(0, 3);
-  const rest = cat.tools.filter((t) => !featured.includes(t));
-  const shown = full ? rest : rest.slice(0, 9);
-  return (
-    <section className={full ? '' : 'section'} data-cat={cat.id}>
-      <div className="cat-head">
-        <div>
-          <div className="eyebrow" style={{ marginBottom: 8 }}><span className="idx">{String(index + 1).padStart(2, '0')}</span>{cat.name}</div>
-          <h2>{cat.title}</h2>
-          <p style={{ fontSize: 15, marginTop: 8, color: 'var(--ink-2)' }}>{cat.desc}</p>
-        </div>
-        <div className="big">{cat.tools.length}<small>tools</small></div>
-        {!full && <Link to={`/${cat.id}/`} className="icon-btn" style={{ width: 42, height: 42 }} aria-label={`All ${cat.name} tools`}><ArrowRight size={18} /></Link>}
-      </div>
-      {featured.length > 0 && (
-        <div className="featured-row" style={featured.length < 3 ? { gridTemplateColumns: `repeat(${featured.length}, 1fr)` } : undefined}>
-          {featured.map((t) => (
-            <Link key={t.slug} to={`/tools/${t.slug}/`} className="card press feat" data-cat={t.cat}>
-              <div className="bar"><span>{cat.name}</span><span>Featured</span></div>
-              <div className="art"><CatChip cat={t.cat} icon={t.icon} size={30} /></div>
-              <div className="body">
-                <div><b>{t.name}</b><span>{t.desc}</span></div>
-                <span className="btn btn-sm btn-primary">Open</span>
-              </div>
-            </Link>
-          ))}
-        </div>
-      )}
-      <ul className="tool-grid">{shown.map((t) => <ToolCard key={t.slug} tool={t} />)}</ul>
-      {!full && <Link className="all-link" to={`/${cat.id}/`}>All {cat.tools.length} {cat.name} tools <ArrowRight size={14} /></Link>}
-    </section>
   );
 }

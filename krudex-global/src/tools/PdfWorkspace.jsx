@@ -164,7 +164,7 @@ function Workspace({ preset }) {
         {(preset === 'redact' || cfg.tools.includes('redact')) && <button type="button" className="btn btn-sm btn-primary" onClick={() => findBoxes(true)}>Redact all matches</button>}
         {found && <span className="muted" style={{ fontSize: 12 }}>{found.length} match{found.length === 1 ? '' : 'es'}{found.length ? ` on ${new Set(found.map((f) => f.n)).size} page(s)` : ''}</span>}
       </form>}
-      <div style={{ display: 'grid', gridTemplateColumns: cfg.pages || (fields && fields.length) || selObj ? 'minmax(0,1fr) 250px' : '1fr', gap: 14, alignItems: 'start' }}>
+      <div className="split" style={{ display: 'grid', gridTemplateColumns: cfg.pages || (fields && fields.length) || selObj ? 'minmax(0,1fr) 250px' : '1fr', gap: 14, alignItems: 'start' }}>
         <div ref={scroller} style={{ height: '78vh', overflow: 'auto', background: 'var(--surface-2)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', alignItems: zoom > 1 ? 'flex-start' : 'center', gap: 18 }}>
           {pages.map((pg, i) => (
             <div key={pg.id} data-pid={pg.id}>

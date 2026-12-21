@@ -1,18 +1,18 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Copy, Check, Upload } from 'lucide-react';
+import { Copy, Check, Upload } from 'lucide-react';
 import { getIcon, CAT_BY_ID } from '../data/catalog.js';
 import { IMPLEMENTED } from '../tools/registry.js';
 
 /** Four tool tiles forming a drop. Same artwork as public/dropkit-logo.svg. */
-function LogoMark() {
+export function LogoMark({ className = 'logo-mark' }) {
   return (
-    <svg className="logo-mark" viewBox="0 0 32 32" aria-hidden="true">
+    <svg className={className} viewBox="0 0 32 32" aria-hidden="true">
       <g transform="translate(16 18.4) scale(.9 1) rotate(45)">
-        <path fill="#3554f5" d="M-11.2 -12.4H-.6V-1.5A.9 .9 0 0 1 -1.5 -.6H-12.4V-11.2A1.2 1.2 0 0 1 -11.2 -12.4Z" />
-        <path fill="#ff8577" d="M1.5 .6H12.4A11.8 11.8 0 0 1 .6 12.4V1.5A.9 .9 0 0 1 1.5 .6Z" transform="rotate(-90)" />
-        <path fill="#ffc83d" d="M1.5 .6H12.4A11.8 11.8 0 0 1 .6 12.4V1.5A.9 .9 0 0 1 1.5 .6Z" />
-        <path fill="#35c98b" d="M1.5 .6H12.4A11.8 11.8 0 0 1 .6 12.4V1.5A.9 .9 0 0 1 1.5 .6Z" transform="rotate(90)" />
+        <path className="tile-top" fill="#3554f5" d="M-11.2 -12.4H-.6V-1.5A.9 .9 0 0 1 -1.5 -.6H-12.4V-11.2A1.2 1.2 0 0 1 -11.2 -12.4Z" />
+        <path className="tile-right" fill="#ff8577" d="M1.5 .6H12.4A11.8 11.8 0 0 1 .6 12.4V1.5A.9 .9 0 0 1 1.5 .6Z" transform="rotate(-90)" />
+        <path className="tile-bottom" fill="#ffc83d" d="M1.5 .6H12.4A11.8 11.8 0 0 1 .6 12.4V1.5A.9 .9 0 0 1 1.5 .6Z" />
+        <path className="tile-left" fill="#35c98b" d="M1.5 .6H12.4A11.8 11.8 0 0 1 .6 12.4V1.5A.9 .9 0 0 1 1.5 .6Z" transform="rotate(90)" />
       </g>
     </svg>
   );
@@ -49,26 +49,29 @@ export function CatChip({ cat, icon, size = 16 }) {
 
 export function ToolCard({ tool }) {
   return (
-    <li style={{ display: 'flex' }}>
-      <Link to={`/tools/${tool.slug}/`} data-cat={tool.cat} className="card press tcard" style={{ width: '100%' }}>
-        <CatChip cat={tool.cat} icon={tool.icon} />
+    <li>
+      <Link to={`/tools/${tool.slug}/`} data-cat={tool.cat} className="tcard">
+        <CatChip cat={tool.cat} icon={tool.icon} size={18} />
         <span className="grow">
-          <b>{tool.name}{IMPLEMENTED[tool.slug] && <span className="live">LIVE</span>}</b>
+          <b>{tool.name}{!IMPLEMENTED[tool.slug] && <span className="soon">Coming soon</span>}</b>
           <span className="d">{tool.desc}</span>
         </span>
-        <ArrowUpRight className="go" size={16} strokeWidth={2.75} />
       </Link>
     </li>
   );
 }
 
-export function SectionTitle({ children, right }) {
+export function ToolGrid({ tools }) {
+  return <ul className="tool-grid">{tools.map((t) => <ToolCard key={t.slug} tool={t} />)}</ul>;
+}
+
+/** The single h1 of a page, with an optional description and actions on the right. */
+export function PageHead({ title, desc, children }) {
   return (
-    <div className="section-title">
-      <h2>{children}</h2>
-      <span className="rule" />
-      {right}
-    </div>
+    <header className="page-head">
+      <div className="grow"><h1>{title}</h1>{desc && <p>{desc}</p>}</div>
+      {children}
+    </header>
   );
 }
 
@@ -83,6 +86,7 @@ export function toast(msg) {
     el = document.createElement('div');
     el.id = 'kg-toast';
     el.className = 'toast';
+    el.setAttribute('role', 'status');
     document.body.appendChild(el);
   }
   el.textContent = msg;
