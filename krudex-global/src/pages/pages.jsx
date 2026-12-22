@@ -170,13 +170,25 @@ export function SettingsPage() {
 
 export function TextPage({ kind }) {
   const isPrivacy = kind === 'privacy';
-  useTitle(`${isPrivacy ? 'Privacy' : 'Contact'} | Dropkit by Krudex`);
+  const isTerms = kind === 'terms';
+  const label = isPrivacy ? 'Privacy' : isTerms ? 'Terms of Use' : 'Contact';
+  useTitle(`${label} | Dropkit by Krudex`);
   return (
     <>
-      <Topbar crumbs={[[isPrivacy ? 'Privacy' : 'Contact']]} />
+      <Topbar crumbs={[[label]]} />
       <div className="content" style={{ maxWidth: 720 }}>
-        <PageHead title={isPrivacy ? 'Privacy' : 'Contact'} />
-        {isPrivacy ? (
+        <PageHead title={label} />
+        {isTerms ? (
+          <div className="panel stack">
+            <p>Dropkit by Krudex (“Dropkit”, “we”, “us”) is a collection of free browser-based tools. By using this website you agree to these terms.</p>
+            <p><b>The tools are free to use.</b> You may use them for your own personal or commercial work. The files and text you process stay on your device — see our <Link to="/privacy/">Privacy</Link> page.</p>
+            <p><b>Ownership.</b> The Dropkit website, its name, logo, design, and all of its code are owned by Krudex and protected by copyright and other laws. We give you no rights to them beyond using the site as intended.</p>
+            <p><b>What you may not do.</b> You may not copy, reproduce, republish, or redistribute the site’s code or design; decompile, reverse-engineer, or attempt to derive the source of the site, or use automated means (including AI systems) to copy, clone, scrape, or recreate it in whole or in part; remove or alter any copyright or ownership notice; or present the site or its tools as your own.</p>
+            <p><b>No warranty.</b> The tools are provided “as is”, without any warranty. We don’t guarantee that any tool is accurate, error-free, or fit for a particular purpose. Check important results yourself. To the extent the law allows, Krudex is not liable for any loss arising from your use of the site.</p>
+            <p><b>Changes.</b> We may update these terms or the tools at any time. Continued use of the site means you accept the current terms.</p>
+            <p>© {new Date().getFullYear()} Krudex. All rights reserved.</p>
+          </div>
+        ) : isPrivacy ? (
           <div className="panel stack">
             <p>Dropkit by Krudex tools run entirely in your browser. Files you open are processed on your device and are never uploaded to a server.</p>
             <p>Some things are saved in your browser’s local storage so they are still there next time: your favorites, your recent-tools list, drafts of business documents (invoices, receipts, quotes and the like, including the seller details you type), your LaTeX draft, and settings of tools such as the world clock. This data never leaves your browser. You can delete all of it in Settings.</p>

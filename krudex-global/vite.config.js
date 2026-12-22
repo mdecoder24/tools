@@ -1,5 +1,67 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
+import JavaScriptObfuscator from 'javascript-obfuscator'
+
+/**
+ * Code protection for production builds (`vite build`).
+ *
+ * This cannot make a client-side app impossible to reverse-engineer — the browser
+ * must receive the code to run it — but it raises the effort bar considerably:
+ * our own source is scrambled (renamed identifiers, encoded string table) so the
+ * shipped bundle is not human-readable and does not map back to our file layout.
+ *
+ * Only our own chunks (those containing files from /src/) are obfuscated. Vendored
+ * libraries (React, pdf.js, …) are left as-is: they are public anyway, and running
+ * the obfuscator over megabytes of library code would bloat the bundle and risk
+ * breakage for no benefit. Set VITE_OBFUSCATE=off to skip this (e.g. to debug a build).
+ */
+const LEGAL_BANNER =
+  '/*! Dropkit by Krudex — © ' + new Date().getFullYear() +
+  ' Krudex. All rights reserved. Unauthorized copying, reuse, or' +
+  ' reverse-engineering of this code is prohibited. See /terms. */\n';
+
+function codeProtection(enabled) {
+  return {
+    name: 'dropkit-code-protection',
+    apply: 'build',
+    enforce: 'post',
+    // Runs after Vite's minification, so we obfuscate already-minified ES output.
+    generateBundle(_options, bundle) {
+      for (const file of Object.values(bundle)) {
+        if (file.type !== 'chunk' || !file.fileName.endsWith('.js')) continue;
+        const isOurs = Object.keys(file.modules || {}).some(
+          (id) => id.includes('/src/') && !id.includes('/node_modules/'),
+        );
+        if (!enabled || !isOurs) {
+          file.code = LEGAL_BANNER + file.code;
+          continue;
+        }
+        const result = JavaScriptObfuscator.obfuscate(file.code, {
+          compact: true,
+          target: 'browser',
+          // Conservative set: scrambles names and strings without the fragile,
+          // slow transforms (control-flow flattening, self-defending, debug traps)
+          // that can silently break a large React app or tank runtime performance.
+          identifierNamesGenerator: 'hexadecimal',
+          renameGlobals: false,
+          simplify: true,
+          stringArray: true,
+          stringArrayEncoding: ['base64'],
+          stringArrayThreshold: 0.75,
+          splitStrings: false,
+          numbersToExpressions: false,
+          controlFlowFlattening: false,
+          deadCodeInjection: false,
+          selfDefending: false,
+          debugProtection: false,
+          disableConsoleOutput: false,
+          unicodeEscapeSequence: false,
+        });
+        file.code = LEGAL_BANNER + result.getObfuscatedCode();
+      }
+    },
+  };
+}
 
 /**
  * Google AdSense: set VITE_ADSENSE_CLIENT=ca-pub-XXXXXXXXXXXXXXXX in .env (see .env.example).
@@ -33,5 +95,11 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   const client = env.VITE_ADSENSE_CLIENT?.trim();
   if (client && !/^ca-pub-\d{10,20}$/.test(client)) throw new Error(`VITE_ADSENSE_CLIENT must look like ca-pub-1234567890123456 (got "${client}")`);
-  return { plugins: [react(), adsense(client)] };
+  const obfuscate = env.VITE_OBFUSCATE?.trim().toLowerCase() !== 'off';
+  return {
+    plugins: [react(), adsense(client), codeProtection(obfuscate)],
+    // Never ship source maps to production: they would hand out a readable copy
+    // of the original source. (This is Vite's default; set explicitly to be sure.)
+    build: { sourcemap: false },
+  };
 })

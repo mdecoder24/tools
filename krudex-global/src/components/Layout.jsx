@@ -67,9 +67,10 @@ export default function Layout() {
       <div className="main" id="main" tabIndex={-1}>
         <Outlet context={{ openPalette, openSide: () => setSide(true), dark }} />
         <footer className="footer">
-          <span>Dropkit by Krudex. Free tools that run in your browser.</span>
+          <span>© {new Date().getFullYear()} Krudex. Free tools that run in your browser.</span>
           <nav aria-label="Footer">
             <Link to="/guide/">Guide</Link><Link to="/privacy/">Privacy</Link>
+            <Link to="/terms/">Terms</Link>
             {CONTACT_EMAIL && <Link to="/contact/">Contact</Link>}
             <Link to="/support/">Support us</Link>
           </nav>

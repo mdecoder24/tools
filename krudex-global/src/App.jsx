@@ -16,6 +16,7 @@ export default function App() {
         <Route path="guide" element={<Guide />} />
         <Route path="privacy" element={<TextPage kind="privacy" />} />
         <Route path="contact" element={<TextPage kind="contact" />} />
+        <Route path="terms" element={<TextPage kind="terms" />} />
         <Route path="support" element={<SupportPage />} />
         <Route path=":cat" element={<CategoryPage />} />
         <Route path="*" element={<NotFound />} />
