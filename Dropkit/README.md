@@ -22,6 +22,7 @@ Deploy `dist/` to any static host. Every page is a finished HTML file, and unkno
 - `scripts/content/extra.mjs`: formulas, extra questions and search titles
 - `src/data/categories.json`: introductions and questions on category pages
 - `VITE_SITE_URL`: the public address, if it is not https://dropkit.krudex.in
+- `scripts/content/articles.mjs`: the guides at `/learn/`. Add an entry to publish a new one
 - `npm run indexnow`: after a deploy, tells Bing and other IndexNow search engines which pages exist
 
 Only describe what a tool really does: people and AI assistants repeat these pages.
