@@ -4,6 +4,10 @@ import { useEffect, useState } from 'react';
 const FILES = import.meta.glob('../data/guide/*.json', { import: 'default' });
 const loaded = {};
 
+/** Guides at /learn/ are stored the same way, as category "learn". */
+export const LEARN = 'learn';
+export const articles = () => loaded[LEARN];
+
 export const guideOf = (tool) => (tool ? loaded[tool.cat]?.[tool.slug] ?? null : null);
 export async function loadGuide(cat) {
   const get = FILES[`../data/guide/${cat}.json`];

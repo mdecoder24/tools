@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useGuide } from '../lib/guide.js';
 
 export function Questions({ list, title = 'Questions' }) {
@@ -50,6 +51,12 @@ export default function ToolGuide({ tool }) {
         {g.example && <Example ex={g.example} />}
       </section>
       <Questions list={g.faq} />
+      {g.learn && (
+        <section className="section questions">
+          <h2>Guides</h2>
+          <ul className="learn-links">{g.learn.map(([slug, title]) => <li key={slug}><Link to={`/learn/${slug}/`}>{title}</Link></li>)}</ul>
+        </section>
+      )}
     </>
   );
 }

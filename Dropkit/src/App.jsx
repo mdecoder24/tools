@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
 import Home from './pages/Home.jsx';
 import Guide from './pages/Guide.jsx';
+import { LearnPage, ArticlePage } from './pages/Learn.jsx';
 import { AllToolsPage, CategoryPage, ToolPage, RecentPage, FavoritesPage, SettingsPage, SupportPage, TextPage, NotFound } from './pages/pages.jsx';
 
 export default function App() {
@@ -14,6 +15,8 @@ export default function App() {
         <Route path="recent" element={<RecentPage />} />
         <Route path="favorites" element={<FavoritesPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="learn" element={<LearnPage />} />
+        <Route path="learn/:slug" element={<ArticlePage />} />
         <Route path="guide" element={<Guide />} />
         <Route path="privacy" element={<TextPage kind="privacy" />} />
         <Route path="contact" element={<TextPage kind="contact" />} />

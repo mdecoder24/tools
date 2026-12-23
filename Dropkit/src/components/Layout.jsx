@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useOutletContext } from 'react-router-dom';
-import { Search, Home, LayoutGrid, Clock, Star, ChevronRight, Coffee, X, Menu, Sun, Moon, Settings, BookOpen } from 'lucide-react';
+import { Search, Home, LayoutGrid, Clock, Star, ChevronRight, Coffee, X, Menu, Sun, Moon, Settings, BookOpen, Lightbulb } from 'lucide-react';
 import { CATEGORIES, TOOL_BY_SLUG } from '../data/catalog.js';
 import { CatChip, Logo } from './ui.jsx';
 import CommandPalette from './CommandPalette.jsx';
@@ -49,6 +49,7 @@ export default function Layout() {
             <NavLink to="/recent/" className="nav-link"><Clock size={17} />Recent</NavLink>
             <NavLink to="/favorites/" className="nav-link"><Star size={17} />Favorites</NavLink>
             <NavLink to="/guide/" className="nav-link"><BookOpen size={17} />How to use</NavLink>
+            <NavLink to="/learn/" className="nav-link"><Lightbulb size={17} />Guides</NavLink>
           </nav>
           <nav aria-label="Tool categories">
             <div className="nav-section">Tools</div>
@@ -67,18 +68,18 @@ export default function Layout() {
         </div>
       </aside>
       {side && <div className="backdrop" onClick={() => setSide(false)} />}
-      <div className="main" id="main" tabIndex={-1}>
+      <main className="main" id="main" tabIndex={-1}>
         <Outlet context={{ openPalette, openSide: () => setSide(true), dark }} />
         <footer className="footer">
           <span>© {new Date().getFullYear()} Krudex. Free tools that run in your browser.</span>
           <nav aria-label="Footer">
-            <Link to="/tools/">All tools</Link><Link to="/guide/">Guide</Link><Link to="/privacy/">Privacy</Link>
+            <Link to="/tools/">All tools</Link><Link to="/learn/">Guides</Link><Link to="/guide/">How to use</Link><Link to="/privacy/">Privacy</Link>
             <Link to="/terms/">Terms</Link>
             {CONTACT_EMAIL && <Link to="/contact/">Contact</Link>}
             <Link to="/support/">Support us</Link>
           </nav>
         </footer>
-      </div>
+      </main>
       <a className="krudex-link" href={KRUDEX_URL} target="_blank" rel="noopener" title="krudex.in" aria-label="Visit krudex.in (opens in a new tab)">
         <img src="/krudex-mark.png" alt="" width="40" height="40" />
       </a>

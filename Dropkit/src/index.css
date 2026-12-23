@@ -241,6 +241,18 @@ h1 { font-family: var(--font-display); font-weight: 700; letter-spacing: -.02em;
 .tool-guide table { border-collapse: collapse; width: 100%; font-size: 13.5px }
 .tool-guide th, .tool-guide td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid var(--edge) }
 .questions > div + div { margin-top: 18px }
+.learn-links { list-style: none } .learn-links li + li { margin-top: 6px }
+.learn-links a, .learn .prose a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px }
+.learn-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px }
+.learn-list a { display: grid; gap: 4px; height: 100%; align-content: start; padding: 16px; background: var(--surface); border: 1px solid var(--edge); border-radius: var(--r-lg) }
+.learn-list a:hover { border-color: var(--edge-strong) } .learn-list span { font-size: 14px; color: var(--ink-2); line-height: 1.5 }
+.learn { max-width: 824px } .learn .prose { font-size: 16px }
+.learn .prose h1 { margin-bottom: 18px } .learn .prose h2 { font-family: var(--font-display); font-size: 23px; font-weight: 650; margin: 1.6em 0 .5em }
+.learn .answer { font-size: 18px; padding: 16px 18px; border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--surface) }
+.learn .prose p + p, .learn .prose ul + p, .learn .prose pre + p, .learn .table-scroll + p { margin-top: 12px }
+.learn .prose ol, .learn .prose ul { padding-left: 1.4em } .learn .prose li + li { margin-top: 6px }
+.learn .prose pre { white-space: pre-wrap } .learn .answer + * { margin-top: 20px }
+.table-scroll { overflow-x: auto } .learn .prose table { width: 100%; font-size: 14.5px } .learn .prose th { text-align: left; background: var(--field) } .learn .prose td { vertical-align: top; min-width: 90px }
 .all-tools ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 2px 18px }
 .all-tools li a { display: block; padding: 6px 0; font-size: 14.5px; color: var(--ink-2) }
 .all-tools li a:hover { color: var(--accent); text-decoration: underline }

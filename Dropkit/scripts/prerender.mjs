@@ -19,20 +19,42 @@ const save = (file, body) => { const f = join(out, file); mkdirSync(dirname(f), 
 
 const shell = readFileSync(join(out, 'index.html'), 'utf8');
 for (const mark of ['<div id="root"></div>', '<title>', '</head>']) if (!shell.includes(mark)) throw new Error(`index.html has no ${mark}: run vite build first`);
+/* Files a page will ask for once the main script runs: fetching them right away saves a round trip. */
+const manifest = JSON.parse(readFileSync(join(out, '.vite/manifest.json'), 'utf8'));
+rmSync(join(out, '.vite'), { recursive: true, force: true }); // it lists the source files: not for visitors
+const main = new Set(); const chunks = (key, into = new Set()) => { const c = manifest[key]; if (!c || into.has(c.file)) return into; into.add(c.file); (c.imports ?? []).forEach((k) => chunks(k, into)); return into; };
+chunks('index.html', main);
+/* Tool → source files, read from the registry: the pre-rendered app itself only holds placeholders. */
+const registry = readFileSync(join(root, 'src/tools/registry.js'), 'utf8');
+const groups = JSON.parse(readFileSync(join(root, 'src/tools/manifest.json'), 'utf8'));
+const cat = Object.fromEntries(app.CATEGORIES.flatMap((c) => c.tools.map((t) => [t.slug, c.id])));
+const src = (f) => `src/tools/${f}`;
+const loaders = (sep) => Object.fromEntries([...registry.matchAll(new RegExp(`(\\w+)${sep} \\(\\) => import\\('\\./([^']+)'\\)`, 'g'))].map((m) => [m[1], src(m[2])]));
+const files = loaders(' ='), engines = loaders(':'); // the two lists share names such as "pdf"
+const custom = Object.fromEntries([...registry.matchAll(/^ {2}'?([\w-]+)'?: t\((?:pick\((\w+),|\(\) => import\('\.\/([^']+)'\))/gm)].map((m) => [m[1], m[2] ? files[m[2]] : src(m[3])]));
+const sources = (slug) => [`src/data/guide/${cat[slug]}.json`, ...(custom[slug] ? [custom[slug]] : [engines[groups[slug]], src(`defs/${groups[slug]}.js`)])];
+function preload(path) {
+  const [, area, slug] = path.split('/'); const need = new Set();
+  if (area === 'learn') chunks('src/data/guide/learn.json', need);
+  if (area === 'tools' && slug) for (const k of sources(slug)) { if (!manifest[k]) throw new Error(`No built file for ${k}`); chunks(k, need); }
+  return [...need].filter((f) => !main.has(f)).map((f) => `<link rel="modulepreload" crossorigin href="/${f}">`).join('');
+}
 function page(path) {
   const { meta, tags, html } = app.render(path);
   if (html.length < 2000) throw new Error(`${path} rendered almost empty`);
   // Replacement functions: page text may contain "$&", which has a meaning in a replacement string.
   return shell.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(meta.title)}</title>`)
-    .replace('</head>', () => `  ${tags.map(tag).join('\n    ')}\n  </head>`)
+    .replace('</head>', () => `  ${tags.map(tag).join('\n    ')}\n    ${preload(path)}\n  </head>`)
     .replace('<div id="root"></div>', () => `<div id="root">${html}</div>`);
 }
-const pages = [...app.INDEXED, ...app.HIDDEN];
+const INDEXED = app.indexed();
+const pages = [...INDEXED, ...app.HIDDEN];
 for (const p of pages) save(join(p, 'index.html'), page(p));
 save('404.html', page('/404/'));
 
+const learn = app.articles();
 const { SITE_URL: site, CATEGORIES: cats, TOTAL: total } = app;
-save('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${app.INDEXED.map((p) => `  <url><loc>${esc(site + p)}</loc></url>`).join('\n')}\n</urlset>\n`);
+save('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${INDEXED.map((p) => `  <url><loc>${esc(site + p)}</loc>${learn[p.split('/')[2]] && p.startsWith('/learn/') ? `<lastmod>${learn[p.split('/')[2]].updated}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`);
 save('robots.txt', `# Search engines and AI assistants are welcome.
 User-agent: *
 Allow: /
@@ -53,10 +75,10 @@ const intro = `# Dropkit by Krudex
 - Link to a tool directly: ${site}/tools/<name>/
 `;
 const link = (t) => `[${t.name}](${site}/tools/${t.slug}/)`;
-save('llms.txt', `${intro}- Details of every tool: ${site}/llms-full.txt\n\n${cats.map((c) => `## ${c.title}\n\n${c.tools.map((t) => `- ${link(t)}: ${t.desc}`).join('\n')}`).join('\n\n')}\n\n## Help\n\n- [Guide](${site}/guide/): how to find and use the tools\n- [Privacy](${site}/privacy/): what is stored and where\n`);
-save('llms-full.txt', `${intro}\n${app.HOME_FAQ.map(([q, a]) => `**${q}** ${a}`).join('\n\n')}\n\n${cats.map((c) => `# ${c.title}\n\n${app.ABOUT[c.id].intro}\n\n${c.tools.map((t) => { const g = app.guideOf(t); return [
+save('llms.txt', `${intro}- Details of every tool: ${site}/llms-full.txt\n\n${cats.map((c) => `## ${c.title}\n\n${c.tools.map((t) => `- ${link(t)}: ${t.desc}`).join('\n')}`).join('\n\n')}\n\n## Guides\n\n${Object.entries(learn).map(([s, a]) => `- [${a.title}](${site}/learn/${s}/): ${a.desc}`).join('\n')}\n\n## Help\n\n- [Guide](${site}/guide/): how to find and use the tools\n- [Privacy](${site}/privacy/): what is stored and where\n`);
+save('llms-full.txt', `${intro}\n${app.HOME_FAQ.map(([q, a]) => `**${q}** ${a}`).join('\n\n')}\n\n# Guides\n\n${Object.entries(learn).map(([s, a]) => `## [${a.title}](${site}/learn/${s}/)\n\n${a.answer}`).join('\n\n')}\n\n${cats.map((c) => `# ${c.title}\n\n${app.ABOUT[c.id].intro}\n\n${c.tools.map((t) => { const g = app.guideOf(t); return [
   `## ${link(t)}`, `${t.desc}.`, `How to use it:\n${g.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`, g.opts && `Options:\n${g.opts.map((o) => `- ${o}`).join('\n')}`, g.formula && `Formula: ${g.formula}`,
   ...g.faq.filter(([q]) => !/^(Is .+ free|Are my files uploaded|Is what I enter sent)/.test(q)).map(([q, a]) => `**${q}** ${a}`)].filter(Boolean).join('\n\n'); }).join('\n\n')}`).join('\n\n')}\n`);
 rmSync(tmp, { recursive: true, force: true });
-console.log(`prerender: ${pages.length} pages, sitemap with ${app.INDEXED.length} addresses, robots.txt, llms.txt`);
+console.log(`prerender: ${pages.length} pages, sitemap with ${INDEXED.length} addresses, robots.txt, llms.txt`);
 process.exit(0);

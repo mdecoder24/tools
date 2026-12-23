@@ -101,6 +101,14 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), adsense(client), codeProtection(obfuscate)],
     // Never ship source maps to production: they would hand out a readable copy
     // of the original source. (This is Vite's default; set explicitly to be sure.)
-    build: { sourcemap: false },
+    // The manifest tells scripts/prerender.mjs which files each page needs; that script then deletes it.
+    build: {
+      sourcemap: false, manifest: true,
+      // React and the tool list get their own files, so they are not scrambled (that makes them larger) and stay cached between deploys.
+      rolldownOptions: { output: { codeSplitting: { groups: [
+        { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler|cookie|set-cookie-parser)[\\/]/ },
+        { name: 'tools', test: /src[\\/](data[\\/](tools|categories)|tools[\\/]manifest)\.json$/ },
+      ] } } },
+    },
   };
 })

@@ -14,6 +14,7 @@ const root = new URL('../', import.meta.url);
 const json = (p) => JSON.parse(readFileSync(new URL(p, root)));
 const { CUSTOM } = await import('./content/custom.mjs');
 const { FAQ, FORMULA, TITLES } = await import('./content/extra.mjs');
+const { ARTICLES } = await import('./content/articles.mjs');
 const TOOLS = json('src/data/tools.json');
 const MANIFEST = json('src/tools/manifest.json');
 const DEFS = {};
@@ -161,6 +162,12 @@ function questions(t, g) {
 }
 
 /* ---------- write ---------- */
+const LEARN = {}; // tool → guides that use it
+for (const [slug, a] of Object.entries(ARTICLES)) {
+  const linked = [...JSON.stringify(a.body).matchAll(/\]\(([a-z0-9-]+)\)/g)].map((m) => m[1]);
+  for (const s of [...a.tools, ...linked]) if (!TOOLS.some((t) => t.slug === s)) { console.error(`Guide ${slug} links to an unknown tool: ${s}`); process.exit(1); }
+  for (const s of new Set([...a.tools, ...linked])) (LEARN[s] ??= []).push([slug, a.title]);
+}
 const byCat = {}; const missing = []; let examples = 0;
 for (const t of TOOLS) {
   const group = MANIFEST[t.slug]; let g;
@@ -171,11 +178,13 @@ for (const t of TOOLS) {
   (byCat[t.cat] ??= {})[t.slug] = {
     title: title(t, g.kind), desc: describe(t, g), steps, ...(accept ? { accept } : {}), ...(opts.length ? { opts: opts.slice(0, 12) } : {}),
     ...(FORMULA[t.slug] ? { formula: FORMULA[t.slug] } : {}), ...(ex ? { example: ex } : {}), faq: questions(t, g),
+    ...(LEARN[t.slug] ? { learn: LEARN[t.slug] } : {}),
   };
 }
 if (missing.length) { console.error(`No page copy for: ${missing.join(', ')}. Add them to scripts/content/custom.mjs.`); process.exit(1); }
 for (const k of [...Object.keys(FAQ), ...Object.keys(FORMULA), ...Object.keys(TITLES), ...Object.keys(CUSTOM)]) if (!TOOLS.some((t) => t.slug === k)) console.warn('Copy for an unknown tool:', k);
 mkdirSync(new URL('src/data/guide/', root), { recursive: true });
 for (const [cat, o] of Object.entries(byCat)) writeFileSync(new URL(`src/data/guide/${cat}.json`, root), `${JSON.stringify(o)}\n`);
-console.log(`content: ${TOOLS.length} tool guides, ${examples} with a worked example`);
+writeFileSync(new URL('src/data/guide/learn.json', root), `${JSON.stringify(ARTICLES)}\n`);
+console.log(`content: ${Object.keys(ARTICLES).length} guides, ${TOOLS.length} tool guides, ${examples} with a worked example`);
 process.exit(0);

@@ -3,7 +3,7 @@
 import ABOUT from '../data/categories.json';
 import { CATEGORIES, CAT_BY_ID, TOOLS_LIST, TOOL_BY_SLUG, TOTAL } from '../data/catalog.js';
 import { CONTACT_EMAIL, KRUDEX_URL, SITE_URL } from './site.js';
-import { guideOf } from './guide.js';
+import { LEARN, articles, guideOf } from './guide.js';
 
 export const HOME_FAQ = [
   ['What is Dropkit?', `Dropkit is a free website by Krudex with ${TOTAL} online tools for images, PDFs, video, audio, text, data, code, design, business and security. The tools run in your browser.`],
@@ -21,6 +21,7 @@ const APP = { images: 'MultimediaApplication', media: 'MultimediaApplication', d
 
 const PAGES = {
   '/tools/': [`All ${TOTAL} Free Online Tools, A to Z | Dropkit`, `The full list of ${TOTAL} free Dropkit tools for PDFs, images, video, text, data, code and business. No sign-up and no upload.`],
+  '/learn/': ['Guides: PDF, Image, Data and Security How-Tos | Dropkit', 'Short, practical answers: merge PDFs without uploading, compress a photo to 100 KB, redact a PDF properly, fix JSON errors and more.'],
   '/guide/': ['How to Use Dropkit: Guide and Help | Dropkit', 'How to find a tool, open your file and save the result, what stays private, and what to do when something goes wrong.'],
   '/privacy/': ['Privacy | Dropkit', 'Dropkit tools run in your browser. Files are processed on your device and are never uploaded. What is stored, and how to delete it.'],
   '/terms/': ['Terms of Use | Dropkit', 'The terms for using the free Dropkit tools by Krudex.'],
@@ -29,8 +30,9 @@ const PAGES = {
 };
 const PERSONAL = { '/recent/': 'Recent', '/favorites/': 'Favorites', '/settings/': 'Settings' };
 
-/** Pages worth finding, in sitemap order. */
-export const INDEXED = ['/', '/tools/', ...CATEGORIES.map((c) => `/${c.id}/`), ...TOOLS_LIST.map((t) => `/tools/${t.slug}/`), '/guide/', '/privacy/', '/terms/', ...(CONTACT_EMAIL ? ['/contact/'] : []), '/support/'];
+/** Pages worth finding, in sitemap order. Guides are added by indexed(), once they are loaded. */
+export const indexed = () => [...INDEXED, '/learn/', ...Object.keys(articles() ?? {}).map((s) => `/learn/${s}/`)];
+const INDEXED = ['/', '/tools/', ...CATEGORIES.map((c) => `/${c.id}/`), ...TOOLS_LIST.map((t) => `/tools/${t.slug}/`), '/guide/', '/privacy/', '/terms/', ...(CONTACT_EMAIL ? ['/contact/'] : []), '/support/'];
 /** Pages that exist but only show the visitor's own data. */
 export const HIDDEN = [...Object.keys(PERSONAL), ...(CONTACT_EMAIL ? [] : ['/contact/'])];
 
@@ -61,6 +63,14 @@ export function pageMeta(pathname) {
         ...(g ? [faqPage(path, g.faq)] : [])] };
   }
 
+  const slug = path.match(/^\/learn\/([^/]+)\/$/)?.[1];
+  const a = slug && guideOf({ cat: LEARN, slug });
+  if (a) return { ...base, title: a.title.length > 52 ? a.title : `${a.title} | Dropkit`, description: a.desc, type: 'article',
+    graph: [ORG, SITE, trail(path, [['Guides', '/learn/'], [a.title, path]]),
+      { '@type': 'Article', '@id': url(`${path}#article`), headline: a.title, description: a.desc, abstract: a.answer, url: url(path), mainEntityOfPage: url(path), image: base.image, inLanguage: 'en',
+        datePublished: a.published ?? a.updated, dateModified: a.updated, author: { '@id': ORG['@id'] }, publisher: { '@id': ORG['@id'] }, isPartOf: { '@id': SITE['@id'] },
+        mentions: a.tools.map((s) => ({ '@type': 'WebApplication', '@id': url(`/tools/${s}/#app`), name: TOOL_BY_SLUG[s].name, url: url(`/tools/${s}/`) })) }] };
+
   const page = PAGES[path];
   if (page) return { ...base, title: page[0], description: page[1], index: !HIDDEN.includes(path), graph: [ORG, SITE, trail(path, [[page[0].split(' | ')[0], path]])] };
   return { ...base, canonical: null, index: false, title: `${PERSONAL[path] ?? 'Page not found'} | Dropkit`, description: 'Free online tools that run in your browser.' };
@@ -74,7 +84,7 @@ export function headTags(m) {
     meta('description', m.description),
     meta('robots', m.index ? 'index, follow, max-image-preview:large, max-snippet:-1' : 'noindex, follow'),
     ...(m.canonical ? [['link', { rel: 'canonical', href: m.canonical }], og('url', m.canonical)] : []),
-    og('type', 'website'), og('site_name', 'Dropkit by Krudex'), og('title', m.title), og('description', m.description),
+    og('type', m.type ?? 'website'), og('site_name', 'Dropkit by Krudex'), og('title', m.title), og('description', m.description),
     og('image', m.image), og('image:width', '1200'), og('image:height', '630'), og('image:alt', 'Dropkit by Krudex: free online tools that run in your browser'),
     meta('twitter:card', 'summary_large_image'),
     ...(m.graph ? [['script', { type: 'application/ld+json' }, JSON.stringify({ '@context': 'https://schema.org', '@graph': m.graph })]] : []),

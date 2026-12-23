@@ -20,9 +20,9 @@ export function LogoMark({ className = 'logo-mark' }) {
 
 export function Logo() {
   return (
-    <Link to="/" className="logo" aria-label="Dropkit by Krudex home">
+    <Link to="/" className="logo">
       <LogoMark />
-      <span className="logo-text">Dropkit<small>by Krudex</small></span>
+      <span className="logo-text">Dropkit <small>by Krudex</small></span>
     </Link>
   );
 }
