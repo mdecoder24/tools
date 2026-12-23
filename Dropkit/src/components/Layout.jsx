@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useOutletContext } from 'react-router-dom';
 import { Search, Home, Clock, Star, ChevronRight, Coffee, X, Menu, Sun, Moon, Settings, BookOpen } from 'lucide-react';
 import { CATEGORIES, TOOL_BY_SLUG } from '../data/catalog.js';
-import { CatChip, Logo } from './ui.jsx';
+import { CatChip, KrudexX, Logo } from './ui.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import { setThemePref, useApplyTheme } from '../lib/store.js';
-import { CONTACT_EMAIL, MOD_KEY } from '../lib/site.js';
+import { CONTACT_EMAIL, KRUDEX_URL, MOD_KEY } from '../lib/site.js';
 
 export default function Layout() {
   const [palette, setPalette] = useState(false);
@@ -73,6 +73,7 @@ export default function Layout() {
             <Link to="/terms/">Terms</Link>
             {CONTACT_EMAIL && <Link to="/contact/">Contact</Link>}
             <Link to="/support/">Support us</Link>
+            <a href={KRUDEX_URL} target="_blank" rel="noopener">krudex.in</a>
           </nav>
         </footer>
       </div>
@@ -97,6 +98,9 @@ export function Topbar({ crumbs = [] }) {
         </nav>
       )}
       <div className="right">
+        <a className="krudex-link" href={KRUDEX_URL} target="_blank" rel="noopener" aria-label="Visit krudex.in (opens in a new tab)">
+          <KrudexX /><span>krudex.in</span>
+        </a>
         <button className="icon-btn search-btn" aria-label="Search tools" onClick={openPalette}><Search size={18} /></button>
         <button className="icon-btn" aria-label={dark ? 'Use light theme' : 'Use dark theme'} title={dark ? 'Use light theme' : 'Use dark theme'} onClick={() => setThemePref(dark ? 'light' : 'dark')}>
           {dark ? <Sun size={18} /> : <Moon size={18} />}
