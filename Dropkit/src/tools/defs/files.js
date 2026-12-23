@@ -1,6 +1,6 @@
 // Transform-engine definitions for file utilities. Everything is read locally with the File API.
 import { createElement as h, useEffect, useMemo, useState } from 'react';
-import { fmtBytes, bytesToHex, ext, baseName, downloadBlob, escHtml } from '../../lib/util.js';
+import { fmtBytes, bytesToHex, ext, baseName, downloadBlob, escHtml, friendlyError } from '../../lib/util.js';
 
 const relPath = (f) => f.relPath || f.webkitRelativePath || f.name;
 const when = (t) => (t ? new Date(t).toLocaleString() : '—');
@@ -237,20 +237,23 @@ function HexView({ file }) {
 }
 
 /* ---------- renaming ---------- */
+const shq = (s) => `'${s.replace(/'/g, `'\\''`)}'`; // single quotes: a file called $(…) must never run
 function renamer(files, o) {
   const seen = new Map(); const out = [];
-  const n0 = +o.start || 1; const width = Math.max(+o.pad || 0, 0);
+  const n0 = o.start === '' || !Number.isFinite(+o.start) ? 1 : +o.start; let re = null; if (o.find) { try { re = o.regex ? new RegExp(o.find, 'g') : new RegExp(o.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'); } catch (e) { throw new Error(friendlyError(e)); } } const width = Math.max(+o.pad || 0, 0);
   files.forEach((f, i) => {
     const e = ext(f.name), b = baseName(f.name), d = new Date(f.lastModified);
     const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    let name = (o.pattern || '{name}').replace(/\{name\}/g, b).replace(/\{n\}/g, String(n0 + i * (+o.step || 1)).padStart(width, '0')).replace(/\{ext\}/g, e).replace(/\{date\}/g, date).replace(/\{size\}/g, String(f.size)).replace(/\{parent\}/g, relPath(f).split('/').slice(-2, -1)[0] ?? '');
-    if (o.find) { try { name = name.replace(o.regex ? new RegExp(o.find, 'g') : new RegExp(o.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), o.repl ?? ''); } catch { /* invalid regex: ignore */ } }
+    const parts = { name: b, n: String(n0 + i * (o.step === '' ? 1 : +o.step || 0)).padStart(width, '0'), ext: e, date, size: String(f.size), parent: relPath(f).split('/').slice(-2, -1)[0] ?? '' };
+    let name = (o.pattern || '{name}').replace(/\{(name|n|ext|date|size|parent)\}/g, (_, k) => parts[k]);
+    if (re) name = name.replace(re, o.regex ? o.repl ?? '' : () => o.repl ?? '');
     if (o.case === 'lower') name = name.toLowerCase(); else if (o.case === 'upper') name = name.toUpperCase(); else if (o.case === 'title') name = name.toLowerCase().replace(/(^|[\s_-])(\p{L})/gu, (m, a, c) => a + c.toUpperCase());
     if (o.spaces === 'dash') name = name.replace(/\s+/g, '-'); else if (o.spaces === 'under') name = name.replace(/\s+/g, '_');
     if (o.clean) name = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.\- ]+/g, '');
     name = name.replace(/[/\\:*?"<>|]/g, '_').trim() || `file-${i + 1}`;
     let full = e && !/\{ext\}/.test(o.pattern) && o.keepExt !== false ? `${name}.${o.extCase === 'lower' ? e.toLowerCase() : e}` : name;
-    const k = full.toLowerCase(); if (seen.has(k)) { const c = seen.get(k) + 1; seen.set(k, c); full = full.replace(/(\.[^.]*)?$/, `-${c}$1`); } else seen.set(k, 1);
+    const k = full.toLowerCase(); if (seen.has(k)) { const dot = full.lastIndexOf('.'), stem = dot > 0 ? full.slice(0, dot) : full, tail = dot > 0 ? full.slice(dot) : ''; let c = seen.get(k); do c++; while (seen.has(`${stem}-${c}${tail}`.toLowerCase())); seen.set(k, c); full = `${stem}-${c}${tail}`; }
+    seen.set(full.toLowerCase(), seen.get(full.toLowerCase()) ?? 1);
     out.push([f, full]);
   });
   return out;
@@ -333,7 +336,7 @@ export const defs = {
         stats: [['Files', pairs.length], ['Renamed', changed]],
         table: { head: ['Before', 'After'], rows: pairs.slice(0, 500).map(([f, n]) => [relPath(f), n]) },
         custom: h('div', { className: 'row' }, h('button', { className: 'btn btn-lg btn-primary', onClick: zipIt }, `Download ${pairs.length} renamed files (ZIP)`),
-          h('button', { className: 'btn btn-lg btn-secondary', onClick: () => downloadBlob(new Blob([pairs.map(([f, n]) => `mv "${relPath(f).replace(/"/g, '\\"')}" "${n.replace(/"/g, '\\"')}"`).join('\n') + '\n'], { type: 'text/x-sh' }), 'rename.sh') }, 'Shell script instead')),
+          h('button', { className: 'btn btn-lg btn-secondary', onClick: () => downloadBlob(new Blob([pairs.map(([f, n]) => `mv -n -- ${shq(relPath(f))} ${shq([...relPath(f).split('/').slice(0, -1), n].join('/'))}`).join('\n') + '\n'], { type: 'text/x-sh' }), 'rename.sh') }, 'Shell script instead')),
         note: 'Browsers cannot rename files on your disk, so you get renamed copies in a ZIP, or a script that renames the originals.',
       };
     },

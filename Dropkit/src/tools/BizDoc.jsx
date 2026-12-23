@@ -45,22 +45,25 @@ function blankDoc(slug, cfg) {
   };
 }
 
+/** Rounds to the currency's smallest unit, so the printed lines always add up to the printed total. */
+const rounder = (cur) => { let d = 2; try { d = new Intl.NumberFormat('en', { style: 'currency', currency: cur }).resolvedOptions().maximumFractionDigits; } catch { /* unknown code */ } const f = 10 ** d; return (v) => (Math.sign(v) * Math.round(+(Math.abs(v) * f).toPrecision(15))) / f; };
 function computeTotals(doc, cfg) {
-  const amounts = doc.items.map((r) => (cfg.amount ? cfg.amount(r) : 0));
-  const sub = amounts.reduce((a, b) => a + b, 0);
-  const disc = cfg.totals?.discount ? (doc.discountType === 'pct' ? (sub * num(doc.discount)) / 100 : num(doc.discount)) : 0;
+  const r2 = rounder(doc.currency);
+  const amounts = doc.items.map((r) => (cfg.amount ? r2(cfg.amount(r)) : 0));
+  const sub = r2(amounts.reduce((a, b) => a + b, 0));
+  const disc = cfg.totals?.discount ? Math.min(Math.max(0, sub), r2(doc.discountType === 'pct' ? (sub * num(doc.discount)) / 100 : num(doc.discount))) : 0; // never more than the subtotal
   const base = sub - disc; const rate = cfg.totals?.tax ? num(doc.taxRate) : 0;
-  const tax = doc.taxInclusive ? base - base / (1 + rate / 100) : (base * rate) / 100;
+  const tax = r2(doc.taxInclusive ? base - base / (1 + rate / 100) : (base * rate) / 100);
   const ship = cfg.totals?.shipping ? num(doc.shipping) : 0; const tip = cfg.totals?.tip ? num(doc.tip) : 0;
-  const total = (doc.taxInclusive ? base : base + tax) + ship + tip;
+  const total = r2((doc.taxInclusive ? base : base + tax) + ship + tip);
   const paid = cfg.totals?.paidFull ? total : cfg.totals?.paid ? num(doc.paid) : 0;
   const adv = cfg.totals?.advance ? num(doc.advance) : 0;
   const qty = Object.fromEntries((cfg.qtyTotals ?? []).map((k) => [k, doc.items.reduce((a, r) => a + num(r[k]), 0)]));
-  return { amounts, sub, disc, tax, rate, ship, tip, total, paid, balance: total - paid - adv, adv, qty };
+  return { amounts, sub, disc, tax, rate, ship, tip, total, paid, balance: r2(total - paid - adv), adv, qty };
 }
 
 /* ---------- formatting ---------- */
-const money = (v, doc) => { try { return new Intl.NumberFormat(doc.locale || 'en-US', { style: 'currency', currency: doc.currency }).format(v); } catch { return `${doc.currency} ${v.toFixed(2)}`; } };
+const money = (v, doc) => { try { return new Intl.NumberFormat(doc.currency === 'INR' && (doc.locale || 'en-US') === 'en-US' ? 'en-IN' : doc.locale || 'en-US', { style: 'currency', currency: doc.currency }).format(v); } catch { return `${doc.currency} ${v.toFixed(2)}`; } };
 const fmtDate = (s, doc) => { if (!s) return ''; const d = new Date(s + 'T00:00'); return Number.isNaN(+d) ? s : d.toLocaleDateString(doc.locale || 'en-US', { year: 'numeric', month: 'short', day: 'numeric' }); };
 const cell = (c, r, doc) => (c.type === 'money' ? money(num(r[c.k]), doc) : c.type === 'date' ? fmtDate(r[c.k], doc) : c.type === 'num' ? String(num(r[c.k]).toLocaleString(doc.locale || 'en-US', { maximumFractionDigits: 2 })) : String(r[c.k] ?? ''));
 function totalRows(doc, cfg, T) {
@@ -94,7 +97,7 @@ function docHtml(doc, cfg, T) {
 <table class="meta">${metaRows.map(([l, v]) => `<tr><td>${e(l)}</td><td>${e(v)}</td></tr>`).join('')}</table></div>
 <div class="parties">${cfg.parties.map(party).join('')}</div>
 <table class="items"><thead><tr>${cols.map((c) => `<th style="width:${(c.w / W) * 100}%;text-align:${right(c) ? 'right' : 'left'}">${e(c.label)}</th>`).join('')}${showAmt ? `<th style="width:${(1.7 / W) * 100}%;text-align:right">Amount</th>` : ''}</tr></thead>
-<tbody>${doc.items.map((r, i) => `<tr>${cols.map((c) => `<td style="text-align:${right(c) ? 'right' : 'left'}">${e(cell(c, r, doc))}</td>`).join('')}${showAmt ? `<td style="text-align:right">${e(money(T.amounts[i], doc))}</td>` : ''}</tr>`).join('')}</tbody></table>
+<tbody>${doc.items.map((r, i) => `<tr>${cols.map((c) => `<td${right(c) ? ' class="n"' : ''} style="text-align:${right(c) ? 'right' : 'left'}">${e(cell(c, r, doc))}</td>`).join('')}${showAmt ? `<td class="n" style="text-align:right">${e(money(T.amounts[i], doc))}</td>` : ''}</tr>`).join('')}</tbody></table>
 <div class="bottom"><div class="notes">${doc.notes ? `<div class="lbl">Notes</div><div>${e(doc.notes)}</div>` : ''}${doc.terms ? `<div class="lbl">Terms</div><div>${e(doc.terms)}</div>` : ''}${cfg.bank && doc.bank ? `<div class="lbl">Payment details</div><div>${e(doc.bank)}</div>` : ''}
 ${cfg.byCategory ? `<div class="lbl">By category</div><div>${Object.entries(doc.items.reduce((a, r) => { a[r.cat] = (a[r.cat] ?? 0) + num(r.amount); return a; }, {})).map(([k, v]) => `${e(k)}: ${e(money(v, doc))}`).join('<br>')}</div>` : ''}</div>
 <table class="totals">${totalRows(doc, cfg, T).map(([l, v, b]) => `<tr class="${b ? 'grand' : ''}"><td>${e(l)}</td><td>${e(v)}</td></tr>`).join('')}</table></div>
@@ -107,8 +110,8 @@ const DOC_CSS = `.doc{font:12.5px/1.45 Helvetica,Arial,sans-serif;color:#1d1d1f;
 .doc .logo{max-height:56px;max-width:180px;display:block;margin-bottom:8px}.doc .title{font-size:26px;font-weight:800;letter-spacing:.04em;color:var(--acc)}
 .doc .meta td{padding:1px 0 1px 14px}.doc .meta td:first-child{color:#6b7280;text-align:right}.doc .meta td:last-child{font-weight:600}
 .doc .parties{display:flex;gap:24px;margin:18px 0}.doc .party{flex:1}.doc .lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#6b7280;margin:8px 0 2px}
-.doc table.items{width:100%;border-collapse:collapse;table-layout:fixed}.doc .items th{background:var(--acc);color:#fff;font-size:11px;text-transform:uppercase;letter-spacing:.04em;padding:7px 8px}
-.doc .items td{padding:7px 8px;border-bottom:1px solid #e5e7eb;vertical-align:top;word-wrap:break-word}.doc .items tbody tr:nth-child(even) td{background:#f9fafb}
+.doc table.items{width:100%;border-collapse:collapse}.doc .items .n{white-space:nowrap;overflow-wrap:normal}.doc .items th{background:var(--acc);color:#fff;font-size:11px;text-transform:uppercase;letter-spacing:.04em;padding:7px 8px}
+.doc .items td{padding:7px 8px;border-bottom:1px solid #e5e7eb;vertical-align:top;overflow-wrap:anywhere}.doc .items tbody tr:nth-child(even) td{background:#f9fafb}
 .doc .bottom{display:flex;gap:24px;justify-content:space-between;margin-top:14px}.doc .notes{flex:1;white-space:normal}.doc .totals{min-width:250px;border-collapse:collapse;align-self:flex-start}
 .doc .totals td{padding:4px 8px}.doc .totals td:last-child{text-align:right;font-variant-numeric:tabular-nums}.doc .totals tr.grand td{font-weight:800;font-size:15px;border-top:2px solid var(--acc);color:var(--acc)}
 .doc .stamp{position:absolute;top:120px;right:60px;border:4px solid #16a34a;color:#16a34a;font-size:28px;font-weight:900;padding:4px 16px;transform:rotate(-12deg);opacity:.75;letter-spacing:.1em}
@@ -117,6 +120,8 @@ const DOC_CSS = `.doc{font:12.5px/1.45 Helvetica,Arial,sans-serif;color:#1d1d1f;
 /* ---------- PDF (pdf-lib, standard fonts) ---------- */
 const WIN = new Set([...'€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ']);
 const safe = (s) => String(s ?? '').replace(/₹/g, 'Rs.').replace(/[₩]/g, 'KRW ').replace(/[₦]/g, 'NGN ').replace(/[₱]/g, 'PHP ').replace(/[₺]/g, 'TRY ').replace(/[₪]/g, 'ILS ').replace(/[  ]/g, ' ').replace(/−/g, '-').replace(/[^\n\x20-\x7e\xa0-\xff]/g, (c) => (WIN.has(c) ? c : '?'));
+/** Characters the PDF's built-in fonts can't draw (Hindi, Arabic, Chinese…). */
+const lostInPdf = (doc) => { const all = JSON.stringify([doc.seller, doc.client, doc.ship, doc.meta, doc.items, doc.notes, doc.terms, doc.bank, doc.taxLabel]); return (safe(all).match(/\?/g)?.length ?? 0) > (all.match(/\?/g)?.length ?? 0); };
 async function renderPdf(doc, cfg, T) {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
   const pdf = await PDFDocument.create(); pdf.setTitle(`${cfg.title} ${doc.meta.number}`); pdf.setCreator('Dropkit by Krudex'); pdf.setProducer('Dropkit by Krudex');
@@ -181,10 +186,10 @@ function PartyEdit({ p, set, label }) {
   return (
     <div className="panel" style={{ display: 'grid', gap: 8 }}>
       <b>{label}</b>
-      <input className="field" placeholder="Name / company" {...f('name')} />
-      <textarea className="field" rows={2} placeholder="Address" {...f('addr')} style={{ minHeight: 56 }} />
-      <div className="grid2" style={{ gap: 8 }}><input className="field" placeholder="Email" {...f('email')} /><input className="field" placeholder="Phone" {...f('phone')} /></div>
-      <input className="field" placeholder="Tax / VAT / GST ID (optional)" {...f('taxId')} />
+      <input className="field" aria-label={`${label}: name or company`} placeholder="Name / company" {...f('name')} />
+      <textarea className="field" aria-label={`${label}: address`} rows={2} placeholder="Address" {...f('addr')} style={{ minHeight: 56 }} />
+      <div className="grid2" style={{ gap: 8 }}><input className="field" aria-label={`${label}: email`} placeholder="Email" {...f('email')} /><input className="field" aria-label={`${label}: phone`} placeholder="Phone" {...f('phone')} /></div>
+      <input className="field" aria-label={`${label}: tax ID`} placeholder="Tax / VAT / GST ID (optional)" {...f('taxId')} />
     </div>
   );
 }
@@ -223,7 +228,8 @@ export default function BizDoc({ slug }) {
         <button className="btn btn-secondary" onClick={() => { const d = blankDoc(slug, cfg); d.seller = doc.seller; d.logo = doc.logo; d.currency = doc.currency; d.accent = doc.accent; d.bank = doc.bank; setDoc(d); }}><RotateCcw size={14} />New (keep my details)</button>
         <input ref={fileRef} type="file" hidden accept=".json,application/json" onChange={(e) => { if (e.target.files[0]) loadJson(e.target.files[0]); e.target.value = ''; }} />
       </div>
-      {err && <div className="err">{err}</div>}
+      {err && <div className="err" role="alert">{err}</div>}
+      {lostInPdf(doc) && <div className="err" role="status">Some of your text (for example Hindi, Arabic or Chinese) can’t be drawn by Download PDF and would show as “?”. Use <b>Print</b> and choose <b>Save as PDF</b> instead: it supports every language.</div>}
       <div className="grid2" style={{ alignItems: 'start', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)' }}>
         <div className="stack">
           <div className="panel" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
@@ -246,7 +252,7 @@ export default function BizDoc({ slug }) {
             <table className="dtable" style={{ width: '100%', marginTop: 8, minWidth: 420 }}>
               <thead><tr>{cfg.cols.map((c) => <th key={c.k} style={{ width: `${c.w * 12}%` }}>{c.label}</th>)}{cfg.amount && !cfg.noMoney && !cfg.hideAmountCol && <th style={{ textAlign: 'right' }}>Amount</th>}<th /></tr></thead>
               <tbody>{doc.items.map((r, i) => (
-                <tr key={i}>{cfg.cols.map((c) => <td key={c.k} style={{ padding: 3 }}>{c.type === 'select' ? <select className="field" value={r[c.k]} onChange={(e) => setItem(i, c.k, e.target.value)} style={{ padding: '6px 4px' }}>{c.options.map((o) => <option key={o}>{o}</option>)}</select>
+                <tr key={i}>{cfg.cols.map((c) => <td key={c.k} style={{ padding: 3 }}>{c.type === 'select' ? <select className="field" aria-label={c.label} value={r[c.k]} onChange={(e) => setItem(i, c.k, e.target.value)} style={{ padding: '6px 4px' }}>{c.options.map((o) => <option key={o}>{o}</option>)}</select>
                   : <input className="field" style={{ padding: '6px 6px', textAlign: c.type === 'num' || c.type === 'money' ? 'right' : 'left' }} type={c.type === 'date' ? 'date' : c.type ? 'number' : 'text'} step="any" value={r[c.k]} onChange={(e) => setItem(i, c.k, e.target.value)} aria-label={c.label} />}</td>)}
                   {cfg.amount && !cfg.noMoney && !cfg.hideAmountCol && <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{money(T.amounts[i], doc)}</td>}
                   <td><button className="icon-btn" aria-label="Remove row" onClick={() => setDoc((d) => ({ ...d, items: d.items.filter((_, j) => j !== i) }))}><Trash2 size={14} /></button></td></tr>))}</tbody>
@@ -255,7 +261,7 @@ export default function BizDoc({ slug }) {
           </div>
           {!cfg.noMoney && (
             <div className="panel" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
-              {cfg.totals?.discount && <Field label="Discount"><div className="row" style={{ gap: 4 }}><input className="field" type="number" step="any" value={doc.discount} onChange={(e) => up({ discount: e.target.value })} /><select className="field" style={{ width: 64 }} value={doc.discountType} onChange={(e) => up({ discountType: e.target.value })}><option value="pct">%</option><option value="amt">{doc.currency}</option></select></div></Field>}
+              {cfg.totals?.discount && <Field label="Discount"><div className="row" style={{ gap: 4 }}><input className="field" type="number" step="any" value={doc.discount} onChange={(e) => up({ discount: e.target.value })} /><select className="field" aria-label="Discount type" style={{ width: 64 }} value={doc.discountType} onChange={(e) => up({ discountType: e.target.value })}><option value="pct">%</option><option value="amt">{doc.currency}</option></select></div></Field>}
               {cfg.totals?.tax && <><Field label="Tax rate %"><input className="field" type="number" step="any" value={doc.taxRate} onChange={(e) => up({ taxRate: e.target.value })} /></Field>
                 <Field label="Tax name"><input className="field" value={doc.taxLabel} onChange={(e) => up({ taxLabel: e.target.value })} placeholder="VAT, GST, Sales tax" /></Field>
                 <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={doc.taxInclusive} onChange={(e) => up({ taxInclusive: e.target.checked })} />Prices include tax</label></>}

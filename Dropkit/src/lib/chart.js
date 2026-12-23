@@ -12,10 +12,10 @@ export function svgChart({ type, labels = [], series = [], points = [], title = 
   const head = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" font-family="Inter, system-ui, sans-serif" font-size="11" style="background:#fff;border-radius:10px">` +
     (title ? `<text x="${w / 2}" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#222">${escHtml(title)}</text>` : '');
   if (type === 'pie') {
-    const vals = series[0]?.values ?? []; const total = vals.reduce((a, b) => a + Math.max(0, b), 0) || 1;
+    const vals = (series[0]?.values ?? []).map((v) => (Number.isFinite(v) ? v : 0)); const total = vals.reduce((a, b) => a + Math.max(0, b), 0) || 1;
     const cx = P.l + ih / 2 + 10, cy = P.t + ih / 2, r = ih / 2; let a0 = -Math.PI / 2;
     vals.forEach((v, i) => {
-      const a1 = a0 + (Math.max(0, v) / total) * Math.PI * 2; const large = a1 - a0 > Math.PI ? 1 : 0;
+      const a1 = a0 + Math.min(0.99999, Math.max(0, v) / total) * Math.PI * 2; const large = a1 - a0 > Math.PI ? 1 : 0;
       body += `<path d="M${cx},${cy} L${cx + r * Math.cos(a0)},${cy + r * Math.sin(a0)} A${r},${r} 0 ${large} 1 ${cx + r * Math.cos(a1)},${cy + r * Math.sin(a1)} Z" fill="${PALETTE[i % PALETTE.length]}" stroke="#fff" stroke-width="1.5"/>`;
       a0 = a1;
     });
@@ -25,17 +25,19 @@ export function svgChart({ type, labels = [], series = [], points = [], title = 
   let xs, ymin, ymax;
   if (type === 'scatter') {
     xs = points.map((p) => p[0]); const ys = points.map((p) => p[1]);
-    ymin = Math.min(0, ...ys); ymax = Math.max(...ys);
+    if (!ys.length) throw new Error('No rows have a number in both columns.');
+    ymin = ys.reduce((a, b) => Math.min(a, b), 0); ymax = ys.reduce((a, b) => Math.max(a, b), -Infinity);
   } else {
     const all = series.flatMap((s) => s.values).filter(Number.isFinite);
-    ymin = Math.min(0, ...all); ymax = Math.max(0, ...all);
+    if (!all.length) throw new Error('That column has no numbers to chart.');
+    ymin = all.reduce((a, b) => Math.min(a, b), 0); ymax = all.reduce((a, b) => Math.max(a, b), 0);
   }
   if (ymax === ymin) ymax = ymin + 1;
   const step = nice((ymax - ymin) / 5); ymin = Math.floor(ymin / step) * step; ymax = Math.ceil(ymax / step) * step;
   const Y = (v) => P.t + ih - ((v - ymin) / (ymax - ymin)) * ih;
   for (let v = ymin; v <= ymax + step / 2; v += step) body += `<line x1="${P.l}" x2="${w - P.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eee"/><text x="${P.l - 8}" y="${Y(v) + 4}" text-anchor="end" fill="#777">${fmt(v)}</text>`;
   if (type === 'scatter') {
-    let xmin = Math.min(...xs), xmax = Math.max(...xs); if (xmax === xmin) xmax = xmin + 1;
+    let xmin = xs.reduce((a, b) => Math.min(a, b)), xmax = xs.reduce((a, b) => Math.max(a, b)); if (xmax === xmin) xmax = xmin + 1;
     const xs2 = nice((xmax - xmin) / 6); xmin = Math.floor(xmin / xs2) * xs2; xmax = Math.ceil(xmax / xs2) * xs2;
     const X = (v) => P.l + ((v - xmin) / (xmax - xmin)) * iw;
     for (let v = xmin; v <= xmax + xs2 / 2; v += xs2) body += `<text x="${X(v)}" y="${h - P.b + 18}" text-anchor="middle" fill="#777">${fmt(v)}</text>`;

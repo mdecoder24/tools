@@ -140,6 +140,12 @@ export const ScientificCalculatorPro = () => <SciCalc pro />;
 
 /* ==================== World clock ==================== */
 const DEFAULT_ZONES = ['America/Los_Angeles', 'America/New_York', 'Europe/London', 'Europe/Berlin', 'Asia/Kolkata', 'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney'];
+// Big cities people type that are not time zone names themselves
+const CITY = Object.fromEntries([
+  ['Asia/Kolkata', 'india,mumbai,delhi,new delhi,bengaluru,bangalore,chennai,hyderabad,pune,ahmedabad'], ['Asia/Shanghai', 'china,beijing,shenzhen'], ['America/Los_Angeles', 'san francisco,seattle,las vegas,san diego'],
+  ['America/New_York', 'boston,washington,miami,atlanta,philadelphia'], ['America/Chicago', 'dallas,houston,austin'], ['America/Toronto', 'ottawa,montreal'], ['Asia/Dubai', 'uae,abu dhabi'], ['Australia/Sydney', 'canberra'],
+  ['Europe/London', 'uk,manchester,edinburgh'], ['Europe/Berlin', 'germany,munich,frankfurt,hamburg'], ['Asia/Tokyo', 'japan,osaka,kyoto'], ['America/Sao_Paulo', 'rio,rio de janeiro,brasilia'],
+].flatMap(([z, s]) => s.split(',').map((c) => [c, z])));
 const canon = (z) => { try { return new Intl.DateTimeFormat('en', { timeZone: z }).resolvedOptions().timeZone; } catch { return z; } };
 const zoneCity = (z) => z.split('/').pop().replace(/_/g, ' ');
 function zoneOffset(z, d = new Date()) { const p = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'longOffset' }).formatToParts(d).find((x) => x.type === 'timeZoneName')?.value ?? 'GMT'; const m = p.match(/([+-])(\d\d):?(\d\d)?/); return m ? (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +(m[3] ?? 0)) : 0; }
@@ -149,7 +155,7 @@ export function WorldClock() {
   const [shift, setShift] = useState(0); // minutes offset for planning
   const [add, setAdd] = useState('');
   useTick(1000);
-  const all = useMemo(() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return DEFAULT_ZONES; } }, []);
+  const all = useMemo(() => { try { return [...new Set([...Intl.supportedValuesOf('timeZone'), ...DEFAULT_ZONES])].sort(); } catch { return DEFAULT_ZONES; } }, []);
   const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const now = new Date(Date.now() + shift * 60000); const localOff = -now.getTimezoneOffset();
   const card = (z, isLocal) => {
@@ -170,8 +176,8 @@ export function WorldClock() {
   return (
     <div className="stack">
       <div className="panel row" style={{ flexWrap: 'wrap', gap: 12 }}>
-        <form className="row" style={{ flex: 1, minWidth: 260 }} onSubmit={(e) => { e.preventDefault(); const z = all.find((x) => x.toLowerCase() === add.toLowerCase()) ?? all.find((x) => zoneCity(x).toLowerCase() === add.trim().toLowerCase()) ?? all.find((x) => x.toLowerCase().includes(add.trim().toLowerCase().replace(/ /g, '_'))); if (z && !zones.includes(z)) setZones((zs) => [...zs, z]); else if (!z) toast('No matching time zone'); setAdd(''); }}>
-          <input className="field" list="tz-list" placeholder="Add a city or time zone (e.g. Paris, Asia/Dubai)" value={add} onChange={(e) => setAdd(e.target.value)} />
+        <form className="row" style={{ flex: 1, minWidth: 260 }} onSubmit={(e) => { e.preventDefault(); if (!add.trim()) return; const z = CITY[add.trim().toLowerCase()] ?? all.find((x) => x.toLowerCase() === add.toLowerCase()) ?? all.find((x) => zoneCity(x).toLowerCase() === add.trim().toLowerCase()) ?? all.find((x) => x.toLowerCase().includes(add.trim().toLowerCase().replace(/ /g, '_'))); if (z && !zones.includes(z)) setZones((zs) => [...zs, z]); else if (!z) toast('No matching time zone'); setAdd(''); }}>
+          <input className="field" aria-label="City or time zone" list="tz-list" placeholder="Add a city or time zone (e.g. Paris, Asia/Dubai)" value={add} onChange={(e) => setAdd(e.target.value)} />
           <datalist id="tz-list">{all.map((z) => <option key={z} value={z}>{zoneCity(z)}</option>)}</datalist>
           <button className="btn btn-primary"><Plus size={14} />Add</button>
         </form>
@@ -212,7 +218,7 @@ export function CountdownTimer() {
         </div>
       )}
       <form className="panel row" style={{ flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); if (!at) return toast('Pick a date and time'); setItems((xs) => [{ id: Date.now(), title: title || 'My event', at }, ...xs]); setTitle(''); setAt(''); return undefined; }}>
-        <input className="field" style={{ flex: 1, minWidth: 180 }} placeholder="Event name" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input className="field" style={{ flex: 1, minWidth: 180 }} aria-label="Event name" placeholder="Event name" value={title} onChange={(e) => setTitle(e.target.value)} />
         <input className="field" type="datetime-local" style={{ width: 230 }} value={at} onChange={(e) => setAt(e.target.value)} aria-label="Date and time" />
         <button className="btn btn-primary"><Plus size={14} />Add countdown</button>
       </form>

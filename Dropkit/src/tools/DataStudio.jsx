@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, ChevronDown, Download, Upload, Plus, Trash2, Undo2, ArrowUp, ArrowDown, X } from 'lucide-react';
 import { DropZone, CopyBtn } from '../components/ui.jsx';
-import { downloadBlob, parseCSV, toCSV, detectDelimiter, isNum, fmtBytes, escHtml } from '../lib/util.js';
+import { downloadBlob, parseCSV, toCSV, detectDelimiter, isNum, isPlainNum, fmtBytes, escHtml } from '../lib/util.js';
 import { jsonPath } from '../lib/code.js';
 import { svgChart } from '../lib/chart.js';
 import { takePending } from '../lib/handoff.js';
@@ -33,7 +33,9 @@ function parseLoose(text) {
     else { const lm = String(e.message).match(/line (\d+) column (\d+)/); if (lm) { line = +lm[1]; col = +lm[2]; } }
     // try JSON5-ish repairs to offer a fix
     let fixed = null;
-    try { const t = text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '').replace(/,(\s*[}\]])/g, '$1').replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":').replace(/'([^'\\]*(?:\\.[^'\\]*)*)'/g, (_, s) => JSON.stringify(s.replace(/\\'/g, "'"))); JSON.parse(t); fixed = t; } catch { /* no auto-fix */ }
+    try { const keep = []; const hold = (s) => `\u0000${keep.push(s) - 1}\u0000`; // strings are set aside first, so a // inside a link is never taken for a comment
+      const t = text.replace(/"(?:[^"\\\n]|\\.)*"|'((?:[^'\\\n]|\\.)*)'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, s) => (m[0] === '"' ? hold(m) : m[0] === "'" ? hold(JSON.stringify(s.replace(/\\'/g, "'"))) : ''))
+        .replace(/,(\s*[}\]])/g, '$1').replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":').replace(/\u0000(\d+)\u0000/g, (_, i) => keep[i]); JSON.parse(t); fixed = t; } catch { /* no auto-fix */ }
     return { error: e.message.replace(/^JSON\.parse: /, ''), line, col, fixed };
   }
 }
@@ -106,7 +108,7 @@ export function JsonStudio() {
           <Tabs value={tab} set={setTab} tabs={[['tree', 'Tree'], ['query', 'Query'], ['convert', 'Convert']]} />
           {!ok ? <p className="muted">Fix the JSON on the left to explore it.</p>
             : tab === 'tree' ? <>
-              <div className="row"><input className="field" style={{ flex: 1 }} placeholder="Highlight keys or values…" value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn btn-sm btn-secondary" onClick={expandAll}>Expand all</button><button className="btn btn-sm btn-secondary" onClick={() => setOpen(new Set(['!$']))}>Collapse</button></div>
+              <div className="row"><input className="field" style={{ flex: 1 }} aria-label="Highlight keys or values" placeholder="Highlight keys or values…" value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn btn-sm btn-secondary" onClick={expandAll}>Expand all</button><button className="btn btn-sm btn-secondary" onClick={() => setOpen(new Set(['!$']))}>Collapse</button></div>
               {picked && <div className="row" style={{ fontSize: 12 }}><code style={{ wordBreak: 'break-all' }}>{picked.p}</code><CopyBtn small text={picked.p} label="Copy path" /><CopyBtn small text={typeof picked.v === 'string' ? picked.v : JSON.stringify(picked.v)} label="Copy value" /></div>}
               <div style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12.5, maxHeight: 440, overflow: 'auto' }}><Node v={v} path="$" depth={0} open={open} toggle={toggle} q={q.toLowerCase()} onPick={(p, val) => setPicked({ p, v: val })} /></div>
               <div className="muted" style={{ fontSize: 12 }}>Click a value to get its path.</div>
@@ -138,14 +140,14 @@ const SAMPLE_CSV = `date,region,product,units,price,customer
 2026-01-08,East,Notebook,55,3.50,Initech
 2026-01-09,West,Desk Lamp,14,24.99, Umbrella Corp
 2026-01-10,North,Backpack,7,49.95,Acme Inc`;
-const colType = (vals) => { const ne = vals.filter((x) => x !== ''); if (!ne.length) return 'empty'; if (ne.every(isNum)) return ne.every((x) => /^-?\d+$/.test(x.trim())) ? 'integer' : 'number'; if (ne.every((x) => /^\d{4}-\d{2}-\d{2}/.test(x) || (!Number.isNaN(Date.parse(x)) && /\d{4}/.test(x) && /[-/]/.test(x)))) return 'date'; if (ne.every((x) => /^(true|false|yes|no|0|1)$/i.test(x))) return 'boolean'; return 'text'; };
+const colType = (vals) => { const ne = vals.filter((x) => x !== ''); if (!ne.length) return 'empty'; if (ne.every((x) => isPlainNum(String(x).trim()))) return ne.every((x) => /^-?\d+$/.test(x.trim())) ? 'integer' : 'number'; if (ne.every((x) => /^\d{4}-\d{2}-\d{2}/.test(x) || (!Number.isNaN(Date.parse(x)) && /\d{4}/.test(x) && /[-/]/.test(x)))) return 'date'; if (ne.every((x) => /^(true|false|yes|no|0|1)$/i.test(x))) return 'boolean'; return 'text'; };
 function profile(head, rows) {
   return head.map((h, c) => {
     const vals = rows.map((r) => r[c] ?? ''); const ne = vals.filter((x) => x !== ''); const t = colType(vals); const uniq = new Set(ne);
     const base = { name: h, type: t, filled: ne.length, empty: vals.length - ne.length, unique: uniq.size };
     if (t === 'integer' || t === 'number') { const n = ne.map(Number).sort((a, b) => a - b); const sum = n.reduce((a, b) => a + b, 0); return { ...base, min: n[0], max: n.at(-1), mean: sum / n.length, median: n.length % 2 ? n[n.length >> 1] : (n[n.length / 2 - 1] + n[n.length / 2]) / 2, sum }; }
-    const freq = {}; ne.forEach((x) => { freq[x] = (freq[x] ?? 0) + 1; }); const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 3);
-    return { ...base, top, minLen: ne.length ? Math.min(...ne.map((x) => x.length)) : 0, maxLen: ne.length ? Math.max(...ne.map((x) => x.length)) : 0 };
+    const freq = Object.create(null); ne.forEach((x) => { freq[x] = (freq[x] ?? 0) + 1; }); const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    return { ...base, top, minLen: ne.reduce((a, x) => Math.min(a, x.length), ne[0]?.length ?? 0), maxLen: ne.reduce((a, x) => Math.max(a, x.length), 0) };
   });
 }
 const PAGE = 100;
@@ -163,7 +165,7 @@ export function CsvStudio() {
     if (ql) { const m = ql.match(/^(\w[\w ]*?)\s*(=|!=|>|<|>=|<=|~)\s*(.+)$/); const ci = m ? head.findIndex((h) => h.toLowerCase() === m[1].trim()) : -1;
       if (m && ci >= 0) { const [, , op, raw] = m; const val = raw.trim(); idx = idx.filter((i) => { const x = rows[i][ci] ?? ''; const a = isNum(x) && isNum(val) ? +x : x.toLowerCase(), b = isNum(x) && isNum(val) ? +val : val.toLowerCase(); return op === '=' ? a === b : op === '!=' ? a !== b : op === '>' ? a > b : op === '<' ? a < b : op === '>=' ? a >= b : op === '<=' ? a <= b : String(x).toLowerCase().includes(String(b)); }); }
       else idx = idx.filter((i) => rows[i].some((x) => String(x).toLowerCase().includes(ql))); }
-    if (sort) { const { c, dir } = sort; idx.sort((a, b) => { const x = rows[a][c] ?? '', y = rows[b][c] ?? ''; const r = isNum(x) && isNum(y) ? x - y : x === '' ? 1 : y === '' ? -1 : x.localeCompare(y, undefined, { numeric: true }); return r * dir; }); }
+    if (sort) { const { c, dir } = sort; idx.sort((a, b) => { const x = rows[a][c] ?? '', y = rows[b][c] ?? ''; if (x === '' || y === '') return x === y ? 0 : x === '' ? 1 : -1; const r = isNum(x) && isNum(y) ? x - y : x.localeCompare(y, undefined, { numeric: true }); return r * dir; }); }
     return idx;
   }, [rows, q, sort, head]);
   const prof = useMemo(() => (tab === 'profile' || tab === 'chart' ? profile(head, rows) : null), [tab, head, rows]);
@@ -191,7 +193,7 @@ export function CsvStudio() {
     if (tab !== 'chart' || !W) return '';
     const x = chart.x, y = +chart.y; const groups = new Map();
     for (const r of rows) { const k = r[x] ?? ''; const v = y < 0 ? 1 : +r[y]; if (y >= 0 && !isNum(r[y])) continue; const g = groups.get(k) ?? []; g.push(v); groups.set(k, g); }
-    let entries = [...groups].map(([k, vs]) => [k, chart.agg === 'avg' ? vs.reduce((a, b) => a + b, 0) / vs.length : chart.agg === 'max' ? Math.max(...vs) : chart.agg === 'min' ? Math.min(...vs) : chart.agg === 'count' || y < 0 ? vs.length : vs.reduce((a, b) => a + b, 0)]);
+    let entries = [...groups].map(([k, vs]) => [k, chart.agg === 'avg' ? vs.reduce((a, b) => a + b, 0) / vs.length : chart.agg === 'max' ? vs.reduce((a, b) => Math.max(a, b)) : chart.agg === 'min' ? vs.reduce((a, b) => Math.min(a, b)) : chart.agg === 'count' || y < 0 ? vs.length : vs.reduce((a, b) => a + b, 0)]);
     if (chart.type === 'line') entries.sort((a, b) => String(a[0]).localeCompare(String(b[0]), undefined, { numeric: true })); else entries.sort((a, b) => b[1] - a[1]);
     entries = entries.slice(0, chart.type === 'pie' ? 12 : 40);
     if (chart.type === 'scatter') return svgChart({ type: 'scatter', points: rows.filter((r) => isNum(r[x]) && isNum(r[y])).map((r) => [+r[x], +r[y]]), title: `${head[y]} vs ${head[x]}` });
@@ -208,9 +210,9 @@ export function CsvStudio() {
         <span className="muted">{data.name} · {rows.length.toLocaleString()} rows × {W} columns · delimiter “{data.delim === '\t' ? 'tab' : data.delim}”</span>
       </div>
       <Tabs value={tab} set={setTab} tabs={[['table', 'Table'], ['profile', 'Profile'], ['clean', 'Clean'], ['chart', 'Chart'], ['export', 'Export'], ['paste', 'Paste']]} />
-      {tab === 'paste' && <div className="panel stack"><textarea className="field" style={{ minHeight: 220, fontFamily: 'monospace' }} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="Paste CSV, TSV or cells copied from a spreadsheet" /><div className="row"><button className="btn btn-primary" disabled={!paste.trim()} onClick={() => { load(paste, 'pasted.csv'); setPaste(''); setTab('table'); }}>Load</button><button className="btn btn-secondary" onClick={() => { load(SAMPLE_CSV, 'sample.csv'); setTab('table'); }}>Load sample</button></div></div>}
+      {tab === 'paste' && <div className="panel stack"><textarea className="field" style={{ minHeight: 220, fontFamily: 'monospace' }} value={paste} aria-label="Data to paste" onChange={(e) => setPaste(e.target.value)} placeholder="Paste CSV, TSV or cells copied from a spreadsheet" /><div className="row"><button className="btn btn-primary" disabled={!paste.trim()} onClick={() => { load(paste, 'pasted.csv'); setPaste(''); setTab('table'); }}>Load</button><button className="btn btn-secondary" onClick={() => { load(SAMPLE_CSV, 'sample.csv'); setTab('table'); }}>Load sample</button></div></div>}
       {tab === 'table' && <>
-        <div className="row"><input className="field" style={{ flex: 1 }} value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder={`Search, or filter like: ${head[3] ?? 'units'} > 10   ${head[1] ?? 'region'} = north   ${head[5] ?? 'customer'} ~ acme`} />
+        <div className="row"><input className="field" style={{ flex: 1 }} aria-label="Search or filter" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder={`Search, or filter like: ${head[3] ?? 'units'} > 10   ${head[1] ?? 'region'} = north   ${head[5] ?? 'customer'} ~ acme`} />
           <button className="btn btn-secondary" onClick={() => commit({ rows: [...rows, Array(W).fill('')] }, 'add row')}><Plus size={14} />Row</button>
           <button className="btn btn-secondary" onClick={() => { commit({ head: [...head, `column_${W + 1}`], rows: rows.map((r) => [...r, '']) }, 'add column'); }}><Plus size={14} />Column</button></div>
         {(q || sort) && <div className="row"><span className="muted">{view.length.toLocaleString()} of {rows.length.toLocaleString()} rows</span>{q && <button className="btn btn-sm btn-secondary" onClick={clean.keepFiltered}>Keep only these rows</button>}{sort && <button className="btn btn-sm btn-secondary" onClick={clean.applySort}>Save this order</button>}</div>}

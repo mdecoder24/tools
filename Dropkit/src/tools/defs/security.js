@@ -1,6 +1,7 @@
 // Transform-engine definitions for security tools.
 import { randInt, bytesToHex, bytesToB64, b64url, baseName } from '../../lib/util.js';
 import { encryptBytes, decryptBytes, encryptText, decryptText, generateKeyPair } from '../../lib/crypto.js';
+import { replacePhones } from '../../lib/text.js';
 import { WORDS } from '../../lib/words.js';
 
 const rand = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -11,9 +12,9 @@ const luhn = (d) => { let s = 0; [...d].reverse().forEach((c, i) => { let x = +c
 
 export const defs = {
   'text-redactor': {
-    sample: 'Hi, I’m Ada Lovelace (ada@example.com, +44 20 7946 0958). Card 4111 1111 1111 1111, IBAN GB82 WEST 1234 5698 7654 32, SSN 123-45-6789, server 10.0.0.12.',
+    sample: 'Hi, I’m Ada Lovelace (ada@example.com, +44 20 7946 0958). Card 4111 1111 1111 1111, IBAN GB82 WEST 1234 5698 7654 32, SSN 123-45-6789, server 10.0.0.12. PAN ABCDE1234F, Aadhaar 2345 6789 0123, mobile +919876543210.',
     opts: [{ k: 'email', type: 'check', label: 'Emails', def: true }, { k: 'phone', type: 'check', label: 'Phone numbers', def: true }, { k: 'card', type: 'check', label: 'Card numbers (Luhn-checked)', def: true },
-      { k: 'iban', type: 'check', label: 'IBANs', def: true }, { k: 'ssn', type: 'check', label: 'US SSNs', def: true }, { k: 'ip', type: 'check', label: 'IP addresses', def: true }, { k: 'url', type: 'check', label: 'URLs' },
+      { k: 'iban', type: 'check', label: 'IBANs', def: true }, { k: 'ssn', type: 'check', label: 'US SSNs', def: true }, { k: 'india', type: 'check', label: 'Aadhaar and PAN (India)', def: true }, { k: 'ip', type: 'check', label: 'IP addresses', def: true }, { k: 'url', type: 'check', label: 'URLs' },
       { k: 'words', label: 'Also redact (comma-separated names/words)', def: 'Ada Lovelace', wide: true },
       { k: 'style', type: 'select', label: 'Replace with', options: [['block', '█████'], ['label', '[EMAIL]'], ['stars', '*****']] }],
     fn: (s, o) => {
@@ -26,8 +27,9 @@ export const defs = {
       if (o.iban) r = r.replace(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g, rep('IBAN'));
       if (o.card) r = r.replace(/\b(?:\d[ -]?){12,18}\d\b/g, (m) => (luhn(m.replace(/\D/g, '')) ? rep('CARD')(m) : m));
       if (o.ssn) r = r.replace(/\b\d{3}-\d{2}-\d{4}\b/g, rep('SSN'));
-      if (o.ip) r = r.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, rep('IP'));
-      if (o.phone) r = r.replace(/(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,4}\)[\s.-]?)?\d{2,4}[\s.-]\d{3,4}[\s.-]?\d{3,4}\b/g, rep('PHONE'));
+      if (o.india) r = r.replace(/\b[A-Z]{5}\d{4}[A-Z]\b/g, rep('PAN')).replace(/(?<![\d+-])[2-9]\d{3}([ -]?)\d{4}\1\d{4}(?![\d-])/g, rep('AADHAAR'));
+      if (o.ip) r = r.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, rep('IP')).replace(/(?<![\w:])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])|(?<![\w:])(?:[0-9a-f]{1,4}:){1,6}(?::[0-9a-f]{1,4}){1,6}(?![\w:])/gi, rep('IP'));
+      if (o.phone) r = replacePhones(r, rep('PHONE'));
       return { text: r, label: `${n} item${n === 1 ? '' : 's'} redacted` };
     },
   },
@@ -56,7 +58,7 @@ export const defs = {
   },
   'random-hex': {
     in: 'none', regen: true, opts: [{ k: 'len', type: 'number', label: 'Hex characters', def: 32 }, count, { k: 'upper', type: 'check', label: 'Uppercase' }, { k: 'prefix', type: 'check', label: '0x prefix' }],
-    fn: (_, o) => ({ list: Array.from({ length: N(o) }, () => { let h = bytesToHex(rand(Math.ceil((+o.len || 32) / 2))).slice(0, +o.len || 32); if (o.upper) h = h.toUpperCase(); return (o.prefix ? '0x' : '') + h; }) }),
+    fn: (_, o) => ({ list: Array.from({ length: N(o) }, () => { const len = Math.min(4096, Math.max(1, Math.floor(+o.len) || 32)); let h = bytesToHex(rand(Math.ceil(len / 2))).slice(0, len); if (o.upper) h = h.toUpperCase(); return (o.prefix ? '0x' : '') + h; }) }),
   },
   'random-base64': {
     in: 'none', regen: true, opts: [{ k: 'bytes', type: 'number', label: 'Bytes', def: 32 }],

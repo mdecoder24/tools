@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Play, X, ArrowUp, ArrowDown } from 'lucide-react';
 import { DropZone } from '../../components/ui.jsx';
-import { fmtBytes } from '../../lib/util.js';
-import { Opts, Output, initOpts, usePendingFiles } from './common.jsx';
+import { fmtBytes, friendlyError } from '../../lib/util.js';
+import { Opts, Output, cleanOpts, initOpts, usePendingFiles } from './common.jsx';
 
 const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 
@@ -13,7 +13,8 @@ const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 export default function PdfOps({ def }) {
   const accept = def.acceptFn ?? isPdf;
   const [files, setFiles] = usePendingFiles(accept);
-  const [p, setP] = useState(() => initOpts(def.params));
+  const [raw, setP] = useState(() => initOpts(def.params));
+  const p = useMemo(() => cleanOpts(def.params, raw), [def, raw]);
   const [res, setRes] = useState(null);
   const [busy, setBusy] = useState(false);
   const need = def.files === 'many' ? 1 : def.files ?? 1;
@@ -44,10 +45,10 @@ export default function PdfOps({ def }) {
           <span className="name">{f.name}</span><span className="muted">{fmtBytes(f.size)}</span>
           {max > 1 && <><button className="icon-btn" aria-label="Move up" disabled={!i} onClick={() => move(i, -1)}><ArrowUp size={14} /></button>
             <button className="icon-btn" aria-label="Move down" disabled={i === files.length - 1} onClick={() => move(i, 1)}><ArrowDown size={14} /></button></>}
-          <button className="icon-btn" aria-label="Remove" onClick={() => { setFiles((x) => x.filter((_, j) => j !== i)); setRes(null); }}><X size={14} /></button>
+          <button className="icon-btn" aria-label={`Remove ${f.name}`} onClick={() => { setFiles((x) => x.filter((_, j) => j !== i)); setRes(null); }}><X size={14} /></button>
         </div>
       ))}
-      <Opts opts={def.params} values={p} set={setP} />
+      <Opts opts={def.params} values={raw} set={setP} />
       {!def.live && <button className="btn btn-lg btn-primary" disabled={!ready || busy} onClick={run}><Play size={16} />{busy ? 'Working…' : def.button ?? 'Run'}</button>}
       {busy && def.live && <div className="muted">Working…</div>}
       <Output res={res} />
@@ -62,5 +63,6 @@ function friendly(e) {
   if (/encrypt/i.test(m)) return 'This PDF is encrypted. Use Unlock PDF first (you need its password).';
   if (/password/i.test(m)) return 'Incorrect password, or the PDF needs one.';
   if (/Invalid PDF|No PDF header|parse/i.test(m)) return 'This file could not be read as a PDF.';
-  return m;
+  const ch = m.match(/WinAnsi cannot encode "(.*?)"/); if (ch) return `This tool can only stamp Latin letters, digits and common symbols, so “${ch[1]}” can’t be used here.`;
+  return friendlyError(e);
 }

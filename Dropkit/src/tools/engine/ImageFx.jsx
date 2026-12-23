@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, X, Eraser } from 'lucide-react';
 import { DropZone } from '../../components/ui.jsx';
-import { loadImg, canvasOf, toBlob, MIME_EXT, baseName, downloadBlob, zipBlobs, fmtBytes } from '../../lib/util.js';
-import { Opts, initOpts, usePendingFiles } from './common.jsx';
+import { loadImg, canvasOf, toBlob, MIME_EXT, baseName, downloadBlob, zipBlobs, fmtBytes, friendlyError } from '../../lib/util.js';
+import { Opts, cleanOpts, initOpts, usePendingFiles } from './common.jsx';
 
 const isImg = (f) => f.type.startsWith('image/') || /\.(svg|avif|heic|bmp|ico)$/i.test(f.name);
 const PREVIEW_MAX = 1200;
@@ -40,7 +40,8 @@ function montage(cs) {
  */
 export default function ImageFx({ def }) {
   const [files, setFiles] = usePendingFiles(isImg);
-  const [p, setP] = useState(() => ({ ...initOpts(def.params), ...(def.regions ? { regions: [] } : {}) }));
+  const [raw, setP] = useState(() => ({ ...initOpts(def.params), ...(def.regions ? { regions: [] } : {}) }));
+  const p = useMemo(() => cleanOpts(def.params, raw), [def, raw]);
   const [preview, setPreview] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,7 +67,7 @@ export default function ImageFx({ def }) {
         if (Array.isArray(r)) r = r.some((x) => x.canvas) ? montage(r.filter((x) => x.canvas).map((x) => x.canvas)) : r[0]?.blob;
         if (off) return;
         if (r instanceof Blob) { url = URL.createObjectURL(r); setPreview(url); } else setPreview(r.toDataURL());
-      } catch (e) { if (!off) setErr(e.message); }
+      } catch (e) { if (!off) { setErr(friendlyError(e)); setPreview(null); } }
     }, 140);
     return () => { off = true; clearTimeout(t); if (url) setTimeout(() => URL.revokeObjectURL(url), 30000); };
   }, [files, p]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -93,7 +94,7 @@ export default function ImageFx({ def }) {
       }
       if (out.length === 1) downloadBlob(out[0].blob, out[0].name.split('/').pop());
       else downloadBlob(await zipBlobs(out), `${def.zipName ?? (files[0] && list.length === 1 ? baseName(files[0].name) : 'images')}.zip`);
-    } catch (e) { setErr(e.message); }
+    } catch (e) { setErr(friendlyError(e)); }
     setBusy(false);
   };
 
@@ -109,13 +110,13 @@ export default function ImageFx({ def }) {
               {def.combine && <span className="mono muted" style={{ width: 20 }}>{i + 1}</span>}
               <span className="name">{f.name}</span><span className="muted">{fmtBytes(f.size)}</span>
               {def.combine && <button className="icon-btn" aria-label="Move up" disabled={!i} onClick={() => setFiles((x) => { const a = [...x]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; return a; })}>↑</button>}
-              <button className="icon-btn" aria-label="Remove" onClick={() => setFiles((x) => x.filter((_, j) => j !== i))}><X size={14} /></button>
+              <button className="icon-btn" aria-label={`Remove ${f.name}`} onClick={() => setFiles((x) => x.filter((_, j) => j !== i))}><X size={14} /></button>
             </div>
           ))}
         </>
       )}
-      <Opts opts={def.params} values={p} set={setP} />
-      {err && <div className="err">{err}</div>}
+      <Opts opts={def.params} values={raw} set={setP} />
+      {err && <div className="err" role="alert">{err}</div>}
       {preview && (
         <div className="panel">
           {def.regions ? <RegionPicker src={preview} mode={def.regions} aspect={def.aspect?.(p)} regions={p.regions} onChange={(regions) => setP((v) => ({ ...v, regions }))} />

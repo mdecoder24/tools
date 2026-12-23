@@ -21,11 +21,14 @@ async function loadAll(files) { const { loadImg } = await import('../../lib/util
 const previewCap = (cs, ctx) => (ctx.preview ? cs.map((c) => { const k = Math.min(1, 900 / Math.max(c.width, c.height)); return k < 1 ? clone(c, Math.round(c.width * k), Math.round(c.height * k)) : c; }) : cs);
 
 /* ---------- geometry ---------- */
+/** Browsers silently return an empty picture above these limits. */
+function checkSize(w, h) { if (w > 16384 || h > 16384 || w * h > 268e6) throw new Error(`${Math.round(w).toLocaleString()} × ${Math.round(h).toLocaleString()} px is larger than browsers can create. Keep each side under 16,384 px.`); }
 function resize(src, p) {
   let w = +p.w || 0, h = +p.h || 0; const ar = src.width / src.height;
   if (p.mode === 'pct') { w = Math.round((src.width * p.pct) / 100); h = Math.round((src.height * p.pct) / 100); }
   else if (p.mode === 'long') { const k = (+p.long || 1600) / Math.max(src.width, src.height); if (k >= 1 && !p.up) return src; w = Math.round(src.width * k); h = Math.round(src.height * k); }
   else { if (!w && !h) return src; if (!w) w = Math.round(h * ar); if (!h) h = Math.round(w / ar); }
+  w = Math.max(1, Math.abs(w)); h = Math.max(1, Math.abs(h)); checkSize(w, h);
   if (p.mode === 'fit' || p.mode === 'fill') {
     const k = p.mode === 'fit' ? Math.min(w / src.width, h / src.height) : Math.max(w / src.width, h / src.height);
     const c = blank(w, h, p.mode === 'fit' && p.pad ? p.bg : null), x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
@@ -34,11 +37,11 @@ function resize(src, p) {
   }
   return stepDown(src, w, h);
 }
-function stepDown(src, w, h) { let c = src; while (c.width / 2 >= w && c.height / 2 >= h) c = clone(c, Math.round(c.width / 2), Math.round(c.height / 2)); const o = canvasOf(w, h), x = o.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, w, h); return o; }
+function stepDown(src, w, h) { w = Math.max(1, w); h = Math.max(1, h); let c = src; while (c.width > 1 && c.height > 1 && c.width / 2 >= w && c.height / 2 >= h) c = clone(c, Math.round(c.width / 2), Math.round(c.height / 2)); const o = canvasOf(w, h), x = o.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, w, h); return o; }
 const resizeParams = [
   { k: 'mode', type: 'select', label: 'Resize by', options: [['long', 'Longest side'], ['exact', 'Width × height'], ['fit', 'Fit inside'], ['fill', 'Fill & crop'], ['pct', 'Percent']], dropdown: true },
-  { k: 'long', type: 'number', label: 'Longest side (px)', def: 1600, show: (v) => v.mode === 'long' }, { k: 'up', type: 'check', label: 'Allow enlarging', show: (v) => v.mode === 'long' },
-  { k: 'w', type: 'number', label: 'Width (px, blank = auto)', def: 1200, show: (v) => ['exact', 'fit', 'fill'].includes(v.mode) }, { k: 'h', type: 'number', label: 'Height (px, blank = auto)', def: '', show: (v) => ['exact', 'fit', 'fill'].includes(v.mode) },
+  { k: 'long', type: 'number', label: 'Longest side (px)', def: 1600, min: 1, max: 16384, show: (v) => v.mode === 'long' }, { k: 'up', type: 'check', label: 'Allow enlarging', show: (v) => v.mode === 'long' },
+  { k: 'w', type: 'number', label: 'Width (px, blank = auto)', def: 1200, min: 1, max: 16384, show: (v) => ['exact', 'fit', 'fill'].includes(v.mode) }, { k: 'h', type: 'number', label: 'Height (px, blank = auto)', def: '', min: 1, max: 16384, show: (v) => ['exact', 'fit', 'fill'].includes(v.mode) },
   { k: 'pad', type: 'check', label: 'Pad to exact size', show: (v) => v.mode === 'fit' }, { k: 'bg', type: 'color', label: 'Padding color', def: '#ffffff', show: (v) => v.mode === 'fit' && v.pad },
   sl('pct', 'Scale', 5, 400, 50, '%', 1, (v) => v.mode === 'pct'),
 ];
@@ -213,7 +216,7 @@ export const defs = {
   /* ---------- core ---------- */
   'remove-metadata': fx((s) => s, [fmtOpt(), qOpt], { out: (p) => p.fmt, quality: (p) => p.q / 100, suffix: '-clean', hint: 'Re-encodes the pixels only: EXIF, GPS, camera and editing data are dropped.' }),
   'exif-remover': fx((s) => s, [fmtOpt(), qOpt], { out: (p) => p.fmt, quality: (p) => p.q / 100, suffix: '-no-exif', hint: 'Strips EXIF, GPS location, camera and XMP data by re-encoding the pixels.' }),
-  'image-optimizer': fx((s, p) => resize(s, { mode: 'long', long: p.max, up: false }), [{ k: 'fmt', type: 'select', label: 'Output', options: [['image/webp', 'WebP (smallest)'], ['image/jpeg', 'JPG'], ['image/avif', 'AVIF'], ['image/png', 'PNG']], def: 'image/webp' }, qOpt, { k: 'max', type: 'number', label: 'Max width/height (px)', def: 2000 }], { out: (p) => p.fmt, quality: (p) => p.q / 100, suffix: '-optimized' }),
+  'image-optimizer': fx((s, p) => resize(s, { mode: 'long', long: p.max, up: false }), [{ k: 'fmt', type: 'select', label: 'Output', options: [['image/webp', 'WebP (smallest)'], ['image/jpeg', 'JPG'], ['image/avif', 'AVIF'], ['image/png', 'PNG']], def: 'image/webp' }, qOpt, { k: 'max', type: 'number', label: 'Max width/height (px)', def: 2000, min: 1, max: 16384 }], { out: (p) => p.fmt, quality: (p) => p.q / 100, suffix: '-optimized' }),
   'batch-images': fx((s, p) => {
     let c = p.mode === 'none' ? s : resize(s, p);
     if (p.gray) c = mapPx(c, (r, g, b) => { const y = 0.2126 * r + 0.7152 * g + 0.0722 * b; return [y, y, y]; });

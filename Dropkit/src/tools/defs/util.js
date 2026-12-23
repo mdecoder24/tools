@@ -68,6 +68,12 @@ function gtin(len, label) {
   };
 }
 
+// [example, what the format accepts]
+const BAR = {
+  CODE39: [null, 'capital letters, digits, spaces and - . $ / + %'], EAN13: ['590123412345', '12 digits, or 13 with the check digit'], EAN8: ['9638507', '7 digits, or 8 with the check digit'], UPC: ['03600029145', '11 digits, or 12 with the check digit'],
+  ITF14: ['1540014128876', '13 digits, or 14 with the check digit'], MSI: ['1234567', 'digits only'], pharmacode: ['1234', 'a number from 3 to 131070'], codabar: ['A40156B', 'digits and - $ : / . +, optionally starting and ending with A to D'],
+};
+
 /* ---------- randomness ---------- */
 const rnd = () => { const a = new Uint32Array(2); crypto.getRandomValues(a); return (a[0] * 2 ** 21 + (a[1] >>> 11)) / 2 ** 53; };
 const NAMES = {
@@ -135,7 +141,13 @@ export const defs = {
   'barcode-generator': {
     in: 'text', sample: 'KRUDEX-2026', inLabel: 'Value', inHeight: 60, layout: 'stack',
     opts: [{ k: 'format', type: 'select', label: 'Format', def: 'CODE128', options: [['CODE128', 'Code 128 (any text)'], ['CODE39', 'Code 39'], ['EAN13', 'EAN-13'], ['EAN8', 'EAN-8'], ['UPC', 'UPC-A'], ['ITF14', 'ITF-14'], ['MSI', 'MSI'], ['pharmacode', 'Pharmacode'], ['codabar', 'Codabar']] }, ...barStyle],
-    fn: (s, o) => barcode(s.trim(), o.format, o),
+    fn: async (s, o) => {
+      const [ex, rule] = BAR[o.format] ?? []; let v = s.trim(); let note;
+      if (!v) return { error: 'Enter a value to encode.' };
+      if (v === 'KRUDEX-2026' && ex) { v = ex; note = `Showing the example ${ex}: this format takes ${rule}.`; }
+      const r = await barcode(v, o.format, o);
+      return r.error ? { error: `“${v}” doesn’t fit this format. It takes ${rule ?? 'plain English letters, digits and symbols'}${ex ? `, for example ${ex}` : ''}.` } : { ...r, note };
+    },
   },
   'ean-barcode': gtin(13, 'EAN-13'),
   'upc-barcode': gtin(12, 'UPC-A'),

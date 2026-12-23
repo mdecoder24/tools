@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
-import { CopyBtn } from '../../components/ui.jsx';
-import { downloadBlob } from '../../lib/util.js';
+import { Copy, Download, RotateCcw } from 'lucide-react';
+import { CopyBtn, toast } from '../../components/ui.jsx';
+import { downloadBlob, friendlyError, toCSV } from '../../lib/util.js';
 import { takePending } from '../../lib/handoff.js';
 
 export const initOpts = (opts = []) => Object.fromEntries(opts.map((o) => [o.k, o.def ?? (o.type === 'check' ? false : o.type === 'select' ? (Array.isArray(o.options[0]) ? o.options[0][0] : o.options[0]) : '')]));
@@ -9,35 +9,48 @@ export const initOpts = (opts = []) => Object.fromEntries(opts.map((o) => [o.k, 
 export function Field({ o, value, onChange }) {
   const id = `f-${o.k}`;
   if (o.type === 'check') return <label className="check"><input type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} />{o.label}</label>;
-  let control;
+  const lid = `${id}-label`;
+  let control; let grouped = false;
   if (o.type === 'select') {
     const opts = o.options.map((x) => (Array.isArray(x) ? x : [x, x]));
-    control = opts.length <= (o.tabs ?? 4) && !o.dropdown
-      ? <div className="tabs">{opts.map(([v, l]) => <button key={v} type="button" aria-pressed={String(value) === String(v)} className={String(value) === String(v) ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>)}</div>
+    grouped = opts.length <= (o.tabs ?? 4) && !o.dropdown;
+    control = grouped
+      ? <div className="tabs" role="group" aria-labelledby={lid}>{opts.map(([v, l]) => <button key={v} type="button" aria-pressed={String(value) === String(v)} className={String(value) === String(v) ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>)}</div>
       : <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
   } else if (o.type === 'range') {
     control = <input id={id} type="range" min={o.min} max={o.max} step={o.step ?? 1} value={value} onChange={(e) => onChange(+e.target.value)} />;
   } else if (o.type === 'textarea' || o.type === 'list') {
     control = <textarea id={id} className="field" style={{ minHeight: o.rows ? o.rows * 22 : 110 }} value={value} placeholder={o.placeholder} onChange={(e) => onChange(e.target.value)} spellCheck={false} />;
   } else if (o.type === 'color') {
-    control = <div className="row" style={{ flexWrap: 'nowrap' }}><input type="color" value={value} onChange={(e) => onChange(e.target.value)} /><input className="field mono" value={value} onChange={(e) => onChange(e.target.value)} /></div>;
+    control = <div className="row" style={{ flexWrap: 'nowrap' }}><input id={id} type="color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'} onChange={(e) => onChange(e.target.value)} /><input className="field mono" aria-label={`${o.label} (hex)`} value={value} onChange={(e) => onChange(e.target.value)} /></div>;
   } else {
     control = <input id={id} className={`field ${o.mono ? 'mono' : ''}`} type={o.type === 'number' ? 'number' : o.type || 'text'} step={o.step ?? 'any'} min={o.min} max={o.max}
       value={value} placeholder={o.placeholder} onChange={(e) => onChange(o.type === 'number' ? (e.target.value === '' ? '' : +e.target.value) : e.target.value)} />;
   }
   return (
     <div style={o.wide ? { gridColumn: '1 / -1' } : undefined}>
-      <label className="label" htmlFor={id}>{o.label}{o.type === 'range' ? ` · ${value}${o.suffix ?? ''}` : o.suffix ? ` (${o.suffix})` : ''}</label>
+      <label className="label" id={lid} htmlFor={grouped ? undefined : id}>{o.label}{o.type === 'range' ? ` · ${value}${o.suffix ?? ''}` : o.suffix ? ` (${o.suffix})` : ''}</label>
       {control}
     </div>
   );
 }
 
+/** The values a tool receives: numbers are kept inside the limits its option declares, however they were typed. */
+export function cleanOpts(opts, values) {
+  let out = values;
+  for (const o of opts ?? []) {
+    if (o.type !== 'number' || values[o.k] === '' || values[o.k] == null || !Number.isFinite(+values[o.k])) continue;
+    const v = Math.min(o.max ?? Infinity, Math.max(o.min ?? -Infinity, +values[o.k]));
+    if (v !== +values[o.k]) { if (out === values) out = { ...values }; out[o.k] = v; }
+  }
+  return out;
+}
 export function Opts({ opts, values, set, cols = 2 }) {
   if (!opts?.length) return null;
   const visible = opts.filter((o) => !o.show || o.show(values));
   const checks = visible.filter((o) => o.type === 'check');
   const rest = visible.filter((o) => o.type !== 'check');
+  const start = initOpts(opts); const changed = opts.some((o) => values[o.k] !== start[o.k]);
   return (
     <div className="panel">
       {rest.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${cols === 1 ? 400 : 220}px, 1fr))`, gap: 14 }}>
@@ -46,6 +59,7 @@ export function Opts({ opts, values, set, cols = 2 }) {
       {checks.length > 0 && <div className="row" style={{ marginTop: rest.length ? 14 : 0, gap: 18 }}>
         {checks.map((o) => <Field key={o.k} o={o} value={values[o.k]} onChange={(v) => set((p) => ({ ...p, [o.k]: v }))} />)}
       </div>}
+      {changed && opts.length > 1 && <div className="row" style={{ marginTop: 12 }}><button type="button" className="btn btn-sm btn-secondary" onClick={() => set(start)}><RotateCcw size={13} />Reset options</button></div>}
     </div>
   );
 }
@@ -53,7 +67,7 @@ export function Opts({ opts, values, set, cols = 2 }) {
 /** Renders any engine result: text, html, rows, table, list, images, iframe, error, note. */
 export function Output({ res, label = 'Output', downloadName, minHeight = 260 }) {
   if (!res) return null;
-  if (res.error) return <div className="err">{res.error}</div>;
+  if (res.error) return <div className="err" role="alert">{res.error}</div>;
   const parts = [];
   if (res.note) parts.push(<div key="note" className={res.noteKind === 'ok' ? 'ok' : 'panel muted'} style={{ fontSize: 13 }}>{res.note}</div>);
   if (res.stats) parts.push(
@@ -70,7 +84,7 @@ export function Output({ res, label = 'Output', downloadName, minHeight = 260 })
           <CopyBtn text={res.text} small />
         </div>
       </div>
-      <textarea className="field" readOnly value={res.text} style={{ minHeight }} spellCheck={false} />
+      <textarea className="field" readOnly aria-label={res.label ?? label} value={res.text} style={{ minHeight }} spellCheck={false} />
     </div>);
   if (res.rows) parts.push(
     <div key="rows" className="panel">
@@ -95,9 +109,17 @@ export function Output({ res, label = 'Output', downloadName, minHeight = 260 })
 }
 
 export function DataTable({ head, rows, max = 500, title }) {
+  const plain = (c) => (c == null ? '' : typeof c === 'object' && c?.$$typeof ? '' : String(c));
+  const all = () => [...(head ? [head] : []), ...rows].map((r) => r.map(plain));
   return (
     <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
-      {title && <div className="label" style={{ padding: '12px 14px 0' }}>{title}</div>}
+      <div className="row" style={{ justifyContent: 'space-between', padding: '10px 14px' }}>
+        <span className="label" style={{ margin: 0 }}>{title ?? `${rows.length.toLocaleString()} row${rows.length === 1 ? '' : 's'}`}</span>
+        {rows.length > 0 && <div className="row">
+          <CopyBtn text={toCSV(all(), '\t')} label="Copy table" small />
+          <button className="btn btn-sm btn-secondary" onClick={() => downloadBlob(new Blob(['\uFEFF' + toCSV(all())], { type: 'text/csv' }), 'table.csv')}><Download size={13} />CSV</button>
+        </div>}
+      </div>
       <div style={{ overflow: 'auto', maxHeight: 520 }}>
         <table className="dtable">
           {head && <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>}
@@ -109,6 +131,7 @@ export function DataTable({ head, rows, max = 500, title }) {
   );
 }
 
+const canCopyImage = typeof ClipboardItem !== 'undefined' && !!globalThis.navigator?.clipboard?.write;
 export function ImageResults({ images, zipName = 'images.zip' }) {
   const urls = useMemo(() => images.map((i) => i.url || URL.createObjectURL(i.blob)), [images]);
   useEffect(() => () => urls.forEach((u, i) => !images[i].url && URL.revokeObjectURL(u)), [urls]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -125,7 +148,10 @@ export function ImageResults({ images, zipName = 'images.zip' }) {
             <img src={urls[i]} alt={im.name} className="preview-img" style={{ maxHeight: images.length > 1 ? 220 : 480 }} />
             <figcaption className="row" style={{ justifyContent: 'space-between', marginTop: 6, flexWrap: 'nowrap' }}>
               <span className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{im.name}{im.blob && ` · ${(im.blob.size / 1024).toFixed(0)} KB`}{im.caption ? ` · ${im.caption}` : ''}</span>
-              <button className="btn btn-sm btn-secondary" onClick={() => downloadBlob(im.blob, im.name)}><Download size={13} /></button>
+              <span className="row" style={{ flexWrap: 'nowrap' }}>
+                {im.blob?.type === 'image/png' && canCopyImage && <button className="btn btn-sm btn-secondary" aria-label={`Copy ${im.name}`} title="Copy image" onClick={async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': im.blob })]); toast('Image copied'); } catch { toast('Copy failed: your browser blocked clipboard access'); } }}><Copy size={13} /></button>}
+                <button className="btn btn-sm btn-secondary" aria-label={`Download ${im.name}`} title="Download" onClick={() => downloadBlob(im.blob, im.name)}><Download size={13} />{images.length === 1 && 'Download'}</button>
+              </span>
             </figcaption>
           </figure>
         ))}
@@ -165,7 +191,7 @@ export function useAsyncResult(fn, deps, delay = 150) {
     const t = setTimeout(async () => {
       setBusy(true);
       try { const r = await fn(); if (!off) setRes(r); }
-      catch (e) { if (!off) setRes({ error: e?.message || String(e) }); }
+      catch (e) { if (!off) setRes({ error: friendlyError(e) }); }
       if (!off) setBusy(false);
     }, delay);
     return () => { off = true; clearTimeout(t); };

@@ -1,5 +1,5 @@
 // Transform-engine definitions for data tools (CSV, JSON, statistics).
-import { parseCSV, toCSV, isNum, stats, parseNumbers, fmtNum, escHtml } from '../../lib/util.js';
+import { parseCSV, toCSV, isNum, isPlainNum, uniqueNames, parseJSON, bigNumberNote, stats, parseNumbers, fmtNum, escHtml } from '../../lib/util.js';
 import { svgChart } from '../../lib/chart.js';
 import { diffArrays } from '../../lib/diff.js';
 
@@ -16,8 +16,10 @@ const load = (s, o = {}) => { const rows = parseCSV(s, o.delim || undefined); if
 const preview = (rows, title) => ({ head: rows[0], rows: rows.slice(1), title });
 const out = (rows, delim = ',', name = 'data.csv') => ({ text: toCSV(rows, delim), downloadName: name, mime: 'text/csv', table: preview(rows, `Preview · ${rows.length - 1} rows`) });
 const colOpt = (k, label, def = '') => ({ k, label, def, placeholder: 'Column name or number' });
-const colIndex = (head, c) => { if (/^\d+$/.test(String(c).trim())) return +c - 1; const i = head.findIndex((h) => h.trim().toLowerCase() === String(c).trim().toLowerCase()); if (i < 0) throw new Error(`Column “${c}” not found. Columns: ${head.join(', ')}`); return i; };
-const colType = (vals) => { const v = vals.filter((x) => x !== ''); if (!v.length) return 'empty'; if (v.every((x) => /^-?\d+$/.test(x))) return 'integer'; if (v.every(isNum)) return 'number'; if (v.every((x) => /^(true|false|yes|no)$/i.test(x))) return 'boolean'; if (v.every((x) => !isNaN(Date.parse(x)) && /\d{4}|\d{1,2}[/-]\d{1,2}/.test(x))) return 'date'; return 'text'; };
+const colIndex = (head, c) => { if (/^\d+$/.test(String(c).trim())) { if (+c < 1 || +c > head.length) throw new Error(`There is no column ${c}: this file has ${head.length}.`); return +c - 1; } const i = head.findIndex((h) => h.trim().toLowerCase() === String(c).trim().toLowerCase()); if (i < 0) throw new Error(`Column “${c}” not found. Columns: ${head.join(', ')}`); return i; };
+const colType = (vals) => { const v = vals.filter((x) => x !== ''); if (!v.length) return 'empty'; if (v.every((x) => /^-?\d+$/.test(x) && isPlainNum(x))) return 'integer'; if (v.every(isPlainNum)) return 'number'; if (v.every((x) => /^(true|false|yes|no)$/i.test(x))) return 'boolean'; if (v.every((x) => !isNaN(Date.parse(x)) && /\d{4}|\d{1,2}[/-]\d{1,2}/.test(x))) return 'date'; return 'text'; };
+/** Number in a cell, ignoring currency signs, thousands separators and %. Empty cells are not 0. */
+const cell = (c) => { const x = String(c ?? '').replace(/[^\d.eE-]/g, ''); return /\d/.test(x) ? parseFloat(x) : NaN; };
 const NUMS = '12, 15, 15, 18, 21, 22, 22, 22, 25, 30, 31, 47, 95';
 
 function jsonTree(v, key, depth = 0) {
@@ -30,6 +32,18 @@ function jsonTree(v, key, depth = 0) {
   const sum = arr ? `Array(${v.length})` : `{${entries.length} key${entries.length === 1 ? '' : 's'}}`;
   return `<details ${depth < 2 ? 'open' : ''}><summary>${k}<span class="jm">${sum}</span></summary><div class="jchildren">${entries.slice(0, 1000).map(([kk, x]) => jsonTree(x, kk, depth + 1)).join('')}${entries.length > 1000 ? `<div class="jm">… ${entries.length - 1000} more</div>` : ''}</div></details>`;
 }
+/** One schema that fits every example of a field, not just the first one. */
+function oneOfAll(xs) {
+  const arrays = xs.filter(Array.isArray), objs = xs.filter((x) => x && typeof x === 'object' && !Array.isArray(x)), rest = xs.filter((x) => x === null || typeof x !== 'object');
+  const list = [...new Set(rest.map((x) => JSON.stringify(inferSchema(x))))].map((x) => JSON.parse(x));
+  if (list.some((x) => x.type === 'number')) list.splice(0, list.length, ...list.filter((x) => x.type !== 'integer'));
+  const strings = list.filter((x) => x.type === 'string'); // mixed formats: it is just a string
+  if (strings.length > 1) list.splice(0, list.length, ...list.filter((x) => x.type !== 'string'), { type: 'string' });
+  if (objs.length) list.push(inferSchema(objs).items);
+  if (arrays.length) list.push(inferSchema(arrays.flat()));
+  if (list.length === 1) return list[0];
+  return list.every((x) => Object.keys(x).length === 1 && x.type) ? { type: list.map((x) => x.type) } : { anyOf: list };
+}
 function inferSchema(v) {
   if (v === null) return { type: 'null' };
   if (Array.isArray(v)) {
@@ -37,8 +51,8 @@ function inferSchema(v) {
     const objs = v.filter((x) => x && typeof x === 'object' && !Array.isArray(x));
     if (objs.length === v.length) {
       const props = {}; const counts = {};
-      objs.forEach((o) => Object.entries(o).forEach(([k, x]) => { counts[k] = (counts[k] || 0) + 1; props[k] ??= x; }));
-      return { type: 'array', items: { type: 'object', properties: Object.fromEntries(Object.entries(props).map(([k, x]) => [k, inferSchema(x)])), required: Object.keys(counts).filter((k) => counts[k] === objs.length) } };
+      objs.forEach((o) => Object.entries(o).forEach(([k, x]) => { counts[k] = (counts[k] || 0) + 1; (props[k] ??= []).push(x); }));
+      return { type: 'array', items: { type: 'object', properties: Object.fromEntries(Object.entries(props).map(([k, xs]) => [k, oneOfAll(xs)])), required: Object.keys(counts).filter((k) => counts[k] === objs.length) } };
     }
     const types = [...new Set(v.map((x) => JSON.stringify(inferSchema(x))))].map((x) => JSON.parse(x));
     return { type: 'array', items: types.length === 1 ? types[0] : { anyOf: types } };
@@ -61,7 +75,7 @@ function jsonDiff(a, b, path = '$', out = []) {
   }
   return out;
 }
-const jsonOf = (s) => { try { return JSON.parse(s); } catch (e) { throw new Error(`Invalid JSON: ${e.message}`); } };
+const jsonOf = parseJSON;
 const statsInput = { inLabel: 'Numbers (any separator)', layout: 'stack', inHeight: 110, sample: NUMS };
 
 export const defs = {
@@ -107,13 +121,13 @@ export const defs = {
       const rows = load(s); const head = rows[0], body = rows.slice(1).filter((r) => r.some((c) => c.trim()));
       const xi = colIndex(head, o.x || 1); const ys = String(o.y || 2).split(',').map((c) => colIndex(head, c.trim()));
       let svg;
-      if (o.type === 'scatter') svg = svgChart({ type: 'scatter', points: body.map((r) => [+r[xi], +r[ys[0]]]).filter((p) => p.every(Number.isFinite)), title: o.title || `${head[ys[0]]} vs ${head[xi]}` });
+      if (o.type === 'scatter') svg = svgChart({ type: 'scatter', points: body.map((r) => [cell(r[xi]), cell(r[ys[0]])]).filter((p) => p.every(Number.isFinite)), title: o.title || `${head[ys[0]]} vs ${head[xi]}` });
       else if (o.type === 'histogram') {
-        const v = body.map((r) => +r[ys[0]]).filter(Number.isFinite); const st = stats(v); if (!st) throw new Error('No numeric values in that column.');
+        const v = body.map((r) => cell(r[ys[0]])).filter(Number.isFinite); const st = stats(v); if (!st) throw new Error('No numeric values in that column.');
         const k = Math.max(2, Math.min(60, +o.bins || 10)), w = (st.max - st.min) / k || 1; const c = Array(k).fill(0);
         v.forEach((x) => c[Math.min(k - 1, Math.floor((x - st.min) / w))]++);
         svg = svgChart({ type: 'histogram', labels: c.map((_, i) => fmtNum(st.min + i * w, 1)), series: [{ name: head[ys[0]], values: c }], title: o.title || `Distribution of ${head[ys[0]]}` });
-      } else svg = svgChart({ type: o.type, labels: body.map((r) => r[xi]), series: ys.map((i) => ({ name: head[i], values: body.map((r) => parseFloat(String(r[i]).replace(/[^\d.eE-]/g, ''))) })), title: o.title });
+      } else svg = svgChart({ type: o.type, labels: body.map((r) => r[xi]), series: ys.map((i) => ({ name: head[i], values: body.map((r) => cell(r[i])) })), title: o.title });
       return { html: svg, downloads: [[new Blob([svg], { type: 'image/svg+xml' }), 'chart.svg', 'Download SVG']] };
     },
   },
@@ -156,14 +170,14 @@ export const defs = {
     fn: (s, o) => { const rows = load(s); const head = rows[0]; let body = rows.slice(1);
       if (o.fcol) { const i = colIndex(head, o.fcol); const v = (o.val ?? '').toLowerCase();
         body = body.filter((r) => { const c = (r[i] ?? '').trim(), cl = c.toLowerCase(); switch (o.op) { case 'eq': return cl === v; case 'neq': return cl !== v; case 'gt': return isNum(c) && isNum(v) ? +c > +v : cl > v; case 'lt': return isNum(c) && isNum(v) ? +c < +v : cl < v; case 'empty': return !c; case 'nonempty': return !!c; default: return cl.includes(v); } }); }
-      if (o.sort) { const i = colIndex(head, o.sort); body.sort((a, b) => { const x = (a[i] ?? '').trim(), y = (b[i] ?? '').trim(); if (x === '' || y === '') return x === '' ? 1 : -1; const c = isNum(x) && isNum(y) ? x - y : x.localeCompare(y, undefined, { numeric: true }); return o.dir === 'desc' ? -c : c; }); }
+      if (o.sort) { const i = colIndex(head, o.sort); body.sort((a, b) => { const x = (a[i] ?? '').trim(), y = (b[i] ?? '').trim(); if (x === '' || y === '') return x === y ? 0 : x === '' ? 1 : -1; const c = isNum(x) && isNum(y) ? x - y : x.localeCompare(y, undefined, { numeric: true }); return o.dir === 'desc' ? -c : c; }); }
       return out([head, ...body], rows.delim, 'sorted.csv'); },
   },
   'csv-to-json': {
     sample: CSV, ...csvHint,
     opts: [delimOpt, { k: 'shape', type: 'select', label: 'Shape', options: [['objects', 'Array of objects'], ['arrays', 'Array of arrays'], ['keyed', 'Object keyed by first column']] }, { k: 'types', type: 'check', label: 'Convert numbers and booleans', def: true }, { k: 'trim', type: 'check', label: 'Trim values', def: true }],
-    fn: (s, o) => { const rows = load(s, o); const conv = (v) => { if (o.trim) v = v.trim(); if (!o.types) return v; if (v === '') return null; if (isNum(v) && !/^0\d/.test(v)) return +v; if (/^(true|false)$/i.test(v)) return v.toLowerCase() === 'true'; return v; };
-      const head = rows[0].map((h) => h.trim()); let data;
+    fn: (s, o) => { const rows = load(s, o); const conv = (v) => { if (o.trim) v = v.trim(); if (!o.types) return v; if (v === '') return null; if (isPlainNum(v)) return +v; if (/^(true|false)$/i.test(v)) return v.toLowerCase() === 'true'; return v; };
+      const head = uniqueNames(rows[0]); let data;
       if (o.shape === 'arrays') data = rows.map((r, i) => (i ? r.map(conv) : r));
       else { const objs = rows.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, conv(r[i] ?? '')]))); data = o.shape === 'keyed' ? Object.fromEntries(objs.map((x) => [x[head[0]], x])) : objs; }
       return { text: JSON.stringify(data, null, 2), downloadName: 'data.json', mime: 'application/json' }; },
@@ -171,7 +185,8 @@ export const defs = {
   'json-to-csv': {
     sample: '[{"id":1,"name":"Ada","address":{"city":"London","zip":"N1"},"tags":["a","b"]},{"id":2,"name":"Lin","address":{"city":"Oslo"}}]', layout: 'stack', inHeight: 160,
     opts: [{ k: 'delim', type: 'select', label: 'Delimiter', options: [[',', 'Comma'], [';', 'Semicolon'], ['\t', 'Tab']] }, { k: 'flat', type: 'check', label: 'Flatten nested objects (a.b)', def: true }],
-    fn: (s, o) => { let data = jsonOf(s); if (!Array.isArray(data)) data = Array.isArray(Object.values(data)[0]) ? Object.values(data)[0] : [data];
+    fn: (s, o) => { let data = jsonOf(s); if (!Array.isArray(data)) data = (data && typeof data === 'object' && Object.values(data).find((x) => Array.isArray(x) && x[0] && typeof x[0] === 'object')) || [data];
+      if (!data.length) throw new Error('That array is empty, so there are no rows to convert.');
       const flat = (x, p = '', r = {}) => { if (x && typeof x === 'object' && !Array.isArray(x) && o.flat) Object.entries(x).forEach(([k, v]) => flat(v, p ? `${p}.${k}` : k, r)); else r[p || 'value'] = Array.isArray(x) || (x && typeof x === 'object') ? JSON.stringify(x) : x; return r; };
       const objs = data.map((x) => flat(x)); const head = [...new Set(objs.flatMap(Object.keys))];
       return out([head, ...objs.map((x) => head.map((h) => x[h] ?? ''))], o.delim, 'data.csv'); },
@@ -179,7 +194,7 @@ export const defs = {
   'json-viewer': {
     sample: '{"store":{"name":"Krudex","open":true,"rating":4.8,"book":[{"title":"Dune","price":9.99},{"title":"Emma","price":5.5,"author":null}]}}', layout: 'stack', inHeight: 150,
     fn: (s) => { const v = jsonOf(s); let n = 0, depth = 0; const walk = (x, d) => { n++; depth = Math.max(depth, d); if (x && typeof x === 'object') Object.values(x).forEach((y) => walk(y, d + 1)); }; walk(v, 0);
-      return { stats: [['Nodes', n.toLocaleString()], ['Max depth', depth], ['Size', `${(s.length / 1024).toFixed(1)} KB`]], html: `<div class="jtree mono">${jsonTree(v)}</div>` }; },
+      return { note: bigNumberNote(s), stats: [['Nodes', n.toLocaleString()], ['Max depth', depth], ['Size', `${(s.length / 1024).toFixed(1)} KB`]], html: `<div class="jtree mono">${jsonTree(v)}</div>` }; },
   },
   'json-schema': {
     sample: '[{"id":1,"email":"ada@example.com","joined":"2024-01-02","tags":["a"],"profile":{"age":36}},{"id":2,"email":"lin@example.com","joined":"2024-03-09","tags":[]}]',
@@ -220,7 +235,7 @@ export const defs = {
     fn: (s) => { const st = stats(parseNumbers(s)); if (!st) return { error: 'Enter some numbers.' };
       return { stats: [['Count', st.n], ['Sum', fmtNum(st.sum, 6)], ['Mean', fmtNum(st.mean, 6)], ['Median', fmtNum(st.median, 6)], ['Mode', st.mode.length ? st.mode.join(', ') : 'none'], ['Range', fmtNum(st.range, 6)]],
         rows: [['Minimum', st.min], ['Maximum', st.max], ['Q1 (25th)', fmtNum(st.q1, 6)], ['Q3 (75th)', fmtNum(st.q3, 6)], ['IQR', fmtNum(st.iqr, 6)], ['Std dev (sample)', fmtNum(st.sdS, 6)], ['Std dev (population)', fmtNum(st.sdP, 6)],
-          ['Variance (sample)', fmtNum(st.varS, 6)], ['Variance (population)', fmtNum(st.varP, 6)], ['Coefficient of variation', `${fmtNum((st.sdS / st.mean) * 100, 2)}%`], ['Standard error', fmtNum(st.sdS / Math.sqrt(st.n), 6)],
+          ['Variance (sample)', fmtNum(st.varS, 6)], ['Variance (population)', fmtNum(st.varP, 6)], ['Coefficient of variation', st.mean && st.n > 1 ? `${fmtNum((st.sdS / Math.abs(st.mean)) * 100, 2)}%` : '—'], ['Standard error', fmtNum(st.sdS / Math.sqrt(st.n), 6)],
           ['Outliers (1.5×IQR)', st.outliers.join(', ') || 'none'], ['Sorted', st.sorted.join(', ')]] }; },
   },
   'standard-deviation': {
@@ -233,7 +248,7 @@ export const defs = {
     ...statsInput, opts: [{ k: 'p', type: 'number', label: 'Custom percentile', def: 90 }, { k: 'x', type: 'number', label: 'Percentile rank of value', def: 25 }],
     fn: (s, o) => { const st = stats(parseNumbers(s)); if (!st) return { error: 'Enter some numbers.' };
       const rank = (st.sorted.filter((v) => v < o.x).length + 0.5 * st.sorted.filter((v) => v === +o.x).length) / st.n * 100;
-      return { stats: [[`P${o.p}`, fmtNum(st.q(Math.min(100, Math.max(0, +o.p)) / 100), 4)], [`Rank of ${o.x}`, `${fmtNum(rank, 1)}th`], ['Q1', fmtNum(st.q1, 4)], ['Median', fmtNum(st.median, 4)], ['Q3', fmtNum(st.q3, 4)], ['IQR', fmtNum(st.iqr, 4)]],
+      return { stats: [[`P${o.p}`, fmtNum(st.q(Math.min(100, Math.max(0, +o.p)) / 100), 4)], [`Percentile rank of ${o.x}`, `${fmtNum(rank, 1)}%`], ['Q1', fmtNum(st.q1, 4)], ['Median', fmtNum(st.median, 4)], ['Q3', fmtNum(st.q3, 4)], ['IQR', fmtNum(st.iqr, 4)]],
         table: { head: ['Percentile', 'Value'], rows: [1, 5, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 95, 99].map((p) => [`P${p}`, fmtNum(st.q(p / 100), 4)]) } }; },
   },
 };

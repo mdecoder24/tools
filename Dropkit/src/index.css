@@ -85,6 +85,7 @@ button { cursor: pointer }
 .cat-chip { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; background: var(--cat); color: #161b33; border-radius: 8px }
 .field { width: 100%; background: var(--field); border: 1px solid var(--line-mid); border-radius: var(--r); padding: 9px 11px; font-size: 13.5px }
 textarea.field { font-family: var(--font-mono); font-size: 12.5px; resize: vertical; min-height: 160px; line-height: 1.55 }
+.field.drag { outline: 2px dashed var(--accent); outline-offset: -2px }
 .field:focus { outline: 2px solid var(--focus); outline-offset: -1px }
 .label { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; display: block }
 .icon-btn { width: 36px; height: 36px; display: grid; place-items: center; flex: none; border: 1px solid var(--line-mid); border-radius: 9px; background: var(--surface) }
@@ -238,8 +239,8 @@ h1 { font-family: var(--font-display); font-weight: 700; letter-spacing: -.02em;
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px }
 @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr } }
 .tabs { display: flex; background: var(--field); border: 1px solid var(--edge); border-radius: 10px; padding: 3px; gap: 2px }
-.tabs { overflow-x: auto; scrollbar-width: none }
-.tabs button { flex: 1 0 auto; padding: 0 12px; height: 30px; border-radius: 7px; font-weight: 650; font-size: 12.5px; color: var(--ink-2) }
+.tabs { flex-wrap: wrap } /* wrap, never hide: a clipped option looks like it doesn’t exist */
+.tabs button { flex: 1 0 auto; max-width: 100%; padding: 3px 12px; min-height: 30px; border-radius: 7px; font-weight: 650; font-size: 12.5px; color: var(--ink-2) }
 .tabs button:hover { background: var(--hover) }
 .tabs button.on { background: var(--btn); color: #fff }
 .hero-out { background: var(--cat); color: #111; border-radius: var(--r-lg); padding: 18px; border: 1px solid var(--edge) }
@@ -374,7 +375,7 @@ mark.hl { background: var(--yellow); color: #111; border-radius: 2px }
 }
 @media (max-width: 700px) {
   .icon-btn { width: 40px; height: 40px }
-  .btn { min-height: 42px } .btn-sm { min-height: 38px } .tabs button { height: 36px }
+  .btn { min-height: 42px } .btn-sm { min-height: 38px } .tabs button { min-height: 36px }
   .field, textarea.field, input, select { font-size: 16px } /* below 16px, iOS zooms the page on focus */
   .content input[type=checkbox], .tool-wrap input[type=checkbox] { width: 20px; height: 20px }
   .check { min-height: 32px }

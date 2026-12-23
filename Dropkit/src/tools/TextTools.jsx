@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { CopyBtn } from '../components/ui.jsx';
 import { takePending } from '../lib/handoff.js';
+import { graphemes, wordsOf } from '../lib/text.js';
 
 function usePendingText(def = '') {
   const [v, setV] = useState(def);
@@ -17,13 +18,13 @@ function usePendingText(def = '') {
 export function WordCounter() {
   const [text, setText] = usePendingText('');
   const s = useMemo(() => {
-    const words = text.match(/[\p{L}\p{N}’'-]+/gu) ?? [];
-    const sentences = text.split(/[.!?]+(?:\s|$)/).filter((x) => x.trim()).length;
+    const words = wordsOf(text);
+    const sentences = text.split(/[.!?…]+["'”’)\]]*(?:\s|$)|[。！？।]+/).filter((x) => x.trim()).length;
     const paragraphs = text.split(/\n\s*\n/).filter((x) => x.trim()).length;
-    const freq = {};
+    const freq = Object.create(null);
     words.forEach((w) => { const k = w.toLowerCase(); if (k.length > 3) freq[k] = (freq[k] || 0) + 1; });
     return {
-      words: words.length, chars: [...text].length, noSpace: [...text.replace(/\s/g, '')].length, sentences, paragraphs,
+      words: words.length, chars: graphemes(text).length, noSpace: graphemes(text.replace(/\s/g, '')).length, sentences, paragraphs,
       read: Math.max(0, Math.ceil(words.length / 238)), speak: Math.max(0, Math.ceil(words.length / 150)),
       top: Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 8),
     };
@@ -36,14 +37,14 @@ export function WordCounter() {
         ))}
       </div>
       <div className="panel">
-        <textarea className="field" style={{ minHeight: 340, fontFamily: 'var(--font-sans)', fontSize: 15 }} placeholder="Start typing or paste your text…" value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+        <textarea className="field" style={{ minHeight: 340, fontFamily: 'var(--font-sans)', fontSize: 15 }} aria-label="Text to count" placeholder="Start typing or paste your text…" value={text} onChange={(e) => setText(e.target.value)} autoFocus />
       </div>
       {s.top.length > 0 && <div className="panel"><span className="label">Top keywords</span><div className="row">{s.top.map(([w, n]) => <span key={w} className="btn btn-sm btn-secondary">{w} · {n}</span>)}</div></div>}
     </div>
   );
 }
 
-const splitWords = (s) => s.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-./]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+const splitWords = (s) => s.replace(/(\p{L})['’](?=\p{L})/gu, '$1').replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim().split(/\s+/).filter(Boolean);
 const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
 const SMALL = new Set(['a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'vs', 'via']);
 const CASES = {
@@ -64,7 +65,7 @@ export function CaseConverter() {
   const [text, setText] = usePendingText('the quick brown fox jumps over the lazy dog');
   return (
     <div className="stack">
-      <div className="panel"><span className="label">Text</span><textarea className="field" style={{ minHeight: 120, fontFamily: 'var(--font-sans)', fontSize: 14 }} value={text} onChange={(e) => setText(e.target.value)} /></div>
+      <div className="panel"><span className="label">Text</span><textarea className="field" aria-label="Text to convert" style={{ minHeight: 120, fontFamily: 'var(--font-sans)', fontSize: 14 }} value={text} onChange={(e) => setText(e.target.value)} /></div>
       <div className="panel">
         <ul className="out-list">
           {Object.entries(CASES).map(([k, f]) => { const v = f(text); return (

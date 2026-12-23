@@ -5,7 +5,7 @@ const INLINE = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'code', 'data', 
 const RAW = new Set(['script', 'style', 'pre', 'textarea']);
 
 export function formatMarkup(src, { indent = '  ', xml = false } = {}) {
-  const tokens = src.match(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/?[^>]+>|[^<]+/g) ?? [];
+  const tokens = src.match(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/?[a-zA-Z](?:"[^"]*"|'[^']*'|[^'">])*>|[^<]+|</g) ?? [];
   const out = []; let depth = 0; let line = '';
   const flush = () => { if (line.trim()) out.push(indent.repeat(depth) + line.trim()); line = ''; };
   for (let i = 0; i < tokens.length; i++) {
@@ -14,7 +14,7 @@ export function formatMarkup(src, { indent = '  ', xml = false } = {}) {
     const name = m?.[2]?.toLowerCase();
     if (!m || t.startsWith('<!--') || t.startsWith('<?') || t.startsWith('<![CDATA[')) {
       if (!m && !t.trim()) continue;
-      if (m === null && !t.startsWith('<')) { line += (line ? ' ' : '') + t.replace(/\s+/g, ' ').trim(); continue; }
+      if (m === null && !t.startsWith('<?') && !t.startsWith('<!')) { line += t.replace(/\s+/g, ' '); continue; } // keep the single spaces that separate inline elements
       flush(); out.push(indent.repeat(depth) + t.trim()); continue;
     }
     if (!xml && INLINE.has(name)) { line += t; continue; }
@@ -48,11 +48,13 @@ export function formatMarkup(src, { indent = '  ', xml = false } = {}) {
   return out.join('\n');
 }
 
+const visible = (n) => INLINE.has(n.toLowerCase()) || /^(img|input|button|select|textarea|svg|canvas|video|audio)$/i.test(n);
 export function minifyHtml(s, { comments = true } = {}) {
   const keep = [];
   s = s.replace(/<(pre|textarea|script|style)\b[\s\S]*?<\/\1>/gi, (m) => { keep.push(m); return `\u0000${keep.length - 1}\u0000`; });
   if (comments) s = s.replace(/<!--(?!\[if)[\s\S]*?-->/g, '');
-  s = s.replace(/\s+/g, ' ').replace(/>\s+</g, '><').trim();
+  // Whitespace between inline elements is visible (<b>a</b> <i>b</i>), so only drop it next to block-level tags.
+  s = s.replace(/\s+/g, ' ').replace(/(<\/?([a-zA-Z!][\w-]*)[^>]*>) (?=<\/?([a-zA-Z!][\w-]*))/g, (m, tag, a, b) => (visible(a) && visible(b) ? m : tag)).trim();
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[i].replace(/^(<(script|style)[^>]*>)([\s\S]*)(<\/\2>)$/i, (m, a, n, body, c) => a + (n.toLowerCase() === 'style' ? minifyCss(body) : body.trim()) + c));
 }
 
@@ -74,8 +76,13 @@ export function formatCss(s, indent = '  ') {
 }
 const fixDecl = (d) => d.replace(/\s+/g, ' ').replace(/^\s*([\w-]+)\s*:\s*/, '$1: ');
 export function minifyCss(s) {
-  return cssTokens(s).filter((t) => !t.startsWith('/*')).map((t) => (/^["']/.test(t) ? t : t.replace(/\s+/g, ' ')))
-    .join('').replace(/\s*([{};,>~+])\s*/g, '$1').replace(/:\s+/g, ':').replace(/;}/g, '}').replace(/\s*!important/g, '!important').trim();
+  const keep = []; const hold = (m) => { keep.push(m); return `\u0000${keep.length - 1}\u0000`; }; // strings and maths stay as written: calc(1px+2px) is invalid
+  let r = cssTokens(s).filter((t) => !t.startsWith('/*')).map((t) => (/^["']/.test(t) ? hold(t) : t.replace(/\s+/g, ' '))).join('');
+  r = r.replace(/\b(?:calc|min|max|clamp|url|var|env)\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)/gi, (m) => hold(m.replace(/\s*,\s*/g, ',')));
+  r = r.replace(/\s*([{};,])\s*/g, '$1').replace(/([^{};]+)\{/g, (m, sel) => `${sel.startsWith('@') ? sel : sel.replace(/\((?:[^()]|\([^()]*\))*\)|\s*([>~+])\s*/g, (x, c) => c ?? x)}{`)
+    .replace(/([{};][\w-]+)\s*:\s*(?=[^{}]*[;}])/g, '$1:').replace(/^([\w-]+)\s*:\s*(?=[^{}]*(?:;|$))/, '$1:').replace(/;+}/g, '}').replace(/\s*!\s*important/g, '!important').trim();
+  for (let i = 0; i < 4 && r.includes('\u0000'); i++) r = r.replace(/\u0000(\d+)\u0000/g, (_, k) => keep[k]);
+  return r;
 }
 
 export function minifyJsonish(s) { return JSON.stringify(JSON.parse(s)); }
@@ -181,7 +188,7 @@ function cronField(f, min, max, names) {
     const [r, stepS] = part.split('/'); const step = stepS ? +stepS : 1;
     let [a, b] = r === '*' ? [min, max] : r.split('-').map(Number);
     if (b === undefined) b = stepS ? max : a;
-    if ([a, b, step].some((x) => isNaN(x)) || a < min || b > max + (names === CRON_NAMES.dow ? 1 : 0) || step < 1) throw new Error(`Invalid field “${f}” (allowed ${min}-${max})`);
+    if (r === '' || stepS === '' || [a, b, step].some((x) => !Number.isInteger(x)) || a > b || a < min || b > max + (names === CRON_NAMES.dow ? 1 : 0) || step < 1) throw new Error(`Invalid field “${f}” (allowed ${min}-${max})`);
     for (let i = a; i <= b; i += step) set.add(names === CRON_NAMES.dow && i === 7 ? 0 : i);
   }
   return set;
@@ -190,7 +197,7 @@ export function parseCron(expr) {
   const e = MACROS[expr.trim().toLowerCase()] ?? expr.trim();
   const p = e.split(/\s+/);
   if (p.length !== 5) throw new Error('A cron expression needs 5 fields: minute hour day-of-month month day-of-week');
-  return { min: cronField(p[0], 0, 59), hour: cronField(p[1], 0, 23), dom: cronField(p[2], 1, 31), month: cronField(p[3], 1, 12, CRON_NAMES.month), dow: cronField(p[4], 0, 6, CRON_NAMES.dow), domStar: p[2] === '*', dowStar: p[4] === '*', fields: p };
+  return { min: cronField(p[0], 0, 59), hour: cronField(p[1], 0, 23), dom: cronField(p[2], 1, 31), month: cronField(p[3], 1, 12, CRON_NAMES.month), dow: cronField(p[4], 0, 6, CRON_NAMES.dow), domStar: p[2].startsWith('*'), dowStar: p[4].startsWith('*'), fields: p };
 }
 export function cronNext(c, from = new Date(), count = 10) {
   const out = []; const d = new Date(from); d.setSeconds(0, 0); d.setMinutes(d.getMinutes() + 1);
@@ -216,9 +223,12 @@ export function explainCron(expr) {
   };
   let time;
   if (/^\d+$/.test(mi) && /^\d+$/.test(h)) time = `At ${h.padStart(2, '0')}:${mi.padStart(2, '0')}`;
-  else time = `At ${part(mi, 'minute')} past ${part(h, 'hour')}`;
+  else {
+    const m = part(mi, 'minute'), hr = part(h, 'hour'); const lead = m.startsWith('every') ? m[0].toUpperCase() + m.slice(1) : `At ${m} past`;
+    time = h === '*' ? (m.startsWith('every') ? lead : `${lead} every hour`) : m.startsWith('every') ? `${lead}, ${hr.startsWith('every') ? hr : `during ${hr}`}` : `${lead} ${hr}`;
+  }
   const days = [];
-  if (dom !== '*') days.push(`on ${part(dom, 'day-of-month')}`);
+  if (dom !== '*') days.push(`on ${part(dom, 'day').replace(/^day (?=\d)/, 'day ')}${dom.startsWith('*') ? '' : ' of the month'}`);
   if (dow !== '*') days.push(`on ${part(dow, 'weekday', ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])}`.replace('weekday ', ''));
   if (mo !== '*') days.push(`in ${part(mo, 'month', ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']).replace('month ', '')}`);
   return `${time}${days.length ? ', ' + days.join(dom !== '*' && dow !== '*' ? ' or ' : ', ') : ''}.`;
@@ -226,22 +236,23 @@ export function explainCron(expr) {
 
 /* ---------- shell-ish tokenizer + cURL ---------- */
 export function shellSplit(s) {
-  const out = []; let cur = '', q = null, any = false;
+  const out = []; let cur = '', q = null, any = false, ansi = false;
   s = s.replace(/\\\r?\n/g, ' ');
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (q) { if (c === q) q = null; else if (c === '\\' && q === '"' && /["\\$`]/.test(s[i + 1])) cur += s[++i]; else cur += c; }
+    if (q) { if (c === q) { q = null; ansi = false; } else if (ansi && c === '\\') { const m = s.slice(i).match(/^\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([\s\S]))/); if (m) { cur += m[3] ? ({ n: '\n', t: '\t', r: '\r' })[m[3]] ?? m[3] : String.fromCharCode(parseInt(m[1] ?? m[2], 16)); i += m[0].length - 1; } } else if (c === '\\' && q === '"' && /["\\$`]/.test(s[i + 1])) cur += s[++i]; else cur += c; }
     else if (c === "'" || c === '"') { q = c; any = true; }
     else if (c === '\\') { cur += s[++i] ?? ''; any = true; }
     else if (/\s/.test(c)) { if (cur || any) out.push(cur); cur = ''; any = false; }
-    else if (c === '$' && s[i + 1] === "'") { q = "'"; i++; any = true; }
+    else if (c === '$' && s[i + 1] === "'") { q = "'"; ansi = true; i++; any = true; } // $'…' as in Chrome’s “Copy as cURL”
     else cur += c;
   }
   if (cur || any) out.push(cur);
   return out;
 }
 export function parseCurl(cmd) {
-  const a = shellSplit(cmd.trim());
+  const a = shellSplit(cmd.trim().replace(/^\$\s+/, '')).flatMap((t) => { const m = t.match(/^-([XHdFuAbeo])([\s\S]+)$/); return m ? [`-${m[1]}`, m[2]] : [t]; }); // -XPOST → -X POST
+  let get = false;
   if (a[0] !== 'curl') throw new Error('The command should start with “curl”.');
   const r = { method: null, url: '', headers: {}, data: null, form: [], user: null, compressed: false, insecure: false };
   for (let i = 1; i < a.length; i++) {
@@ -257,6 +268,7 @@ export function parseCurl(cmd) {
     else if (t === '-b' || t === '--cookie') r.headers.Cookie = nx();
     else if (t === '-e' || t === '--referer') r.headers.Referer = nx();
     else if (t === '--compressed') r.compressed = true;
+    else if (t === '-G' || t === '--get') get = true;
     else if (t === '-k' || t === '--insecure') r.insecure = true;
     else if (t === '-I' || t === '--head') r.method = 'HEAD';
     else if (t === '--url') r.url = nx();
@@ -264,13 +276,21 @@ export function parseCurl(cmd) {
     else if (!t.startsWith('-')) r.url = t;
   }
   if (!r.url) throw new Error('No URL found in the command.');
+  if (get && r.data) { r.url += (r.url.includes('?') ? '&' : '?') + r.data; r.data = null; }
   if (r.data && !Object.keys(r.headers).some((h) => h.toLowerCase() === 'content-type')) r.headers['Content-Type'] = 'application/x-www-form-urlencoded';
   r.method ??= r.data || r.form.length ? 'POST' : 'GET';
-  if (r.user) r.headers.Authorization = `Basic ${btoa(r.user)}`;
+  if (r.user) r.headers.Authorization = `Basic ${btoa(String.fromCharCode(...new TextEncoder().encode(r.user)))}`;
   return r;
 }
 const q = (s) => JSON.stringify(s);
-const pyStr = (s) => (s.includes('\n') ? `"""${s.replace(/"""/g, '\\"\\"\\"')}"""` : q(s));
+const formParts = (r) => r.form.map((f) => { const i = f.indexOf('='); const k = f.slice(0, i), v = f.slice(i + 1); return { k, v: v.replace(/^@/, '').replace(/;(type|filename)=.*$/, ''), file: v.startsWith('@') }; });
+const phpStr = (s) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`; // single quotes: PHP expands $ inside double quotes
+/** JSON value → Python literal. Only real booleans and nulls change, never the words inside strings. */
+const pyLit = (v, pad = '') => {
+  if (v === null) return 'None'; if (v === true) return 'True'; if (v === false) return 'False'; if (typeof v !== 'object') return JSON.stringify(v);
+  const arr = Array.isArray(v), items = arr ? v.map((x) => pyLit(x, pad + '    ')) : Object.entries(v).map(([k, x]) => `${q(k)}: ${pyLit(x, pad + '    ')}`);
+  return items.length ? `${arr ? '[' : '{'}\n${items.map((x) => `${pad}    ${x}`).join(',\n')}\n${pad}${arr ? ']' : '}'}` : arr ? '[]' : '{}';
+};
 export function genRequest(r, lang) {
   const hdr = Object.entries(r.headers);
   const isJson = (() => { try { return r.data && JSON.parse(r.data) && /json/i.test(r.headers['Content-Type'] ?? ''); } catch { return false; } })();
@@ -286,15 +306,17 @@ export function genRequest(r, lang) {
     case 'axios': {
       const cfg = [`  method: ${q(r.method.toLowerCase())}`, `  url: ${q(r.url)}`];
       if (hdr.length) cfg.push(`  headers: {\n${hdr.map(([k, v]) => `    ${q(k)}: ${q(v)}`).join(',\n')}\n  }`);
+      if (r.form.length) cfg.push('  data: form');
       if (r.data) cfg.push(`  data: ${isJson ? JSON.stringify(JSON.parse(r.data), null, 2).replace(/\n/g, '\n  ') : q(r.data)}`);
-      return `import axios from 'axios';\n\nconst { data } = await axios({\n${cfg.join(',\n')}\n});\nconsole.log(data);`;
+      return `import axios from 'axios';\n\n${r.form.length ? `const form = new FormData();\n${formParts(r).map((f) => (f.file ? `form.append(${q(f.k)}, fileInput.files[0]); // ${f.v}` : `form.append(${q(f.k)}, ${q(f.v)});`)).join('\n')}\n\n` : ''}const { data } = await axios({\n${cfg.join(',\n')}\n});\nconsole.log(data);`;
     }
     case 'python': {
       const lines = ['import requests', ''];
       if (hdr.length) lines.push(`headers = {\n${hdr.map(([k, v]) => `    ${q(k)}: ${q(v)},`).join('\n')}\n}`);
-      if (isJson) lines.push(`payload = ${JSON.stringify(JSON.parse(r.data), null, 4).replace(/\btrue\b/g, 'True').replace(/\bfalse\b/g, 'False').replace(/\bnull\b/g, 'None')}`);
-      else if (r.data) lines.push(`data = ${pyStr(r.data)}`);
-      const args = [q(r.url)]; if (hdr.length) args.push('headers=headers'); if (isJson) args.push('json=payload'); else if (r.data) args.push('data=data'); if (r.insecure) args.push('verify=False');
+      if (isJson) lines.push(`payload = ${pyLit(JSON.parse(r.data))}`);
+      else if (r.data) lines.push(`data = ${q(r.data)}`);
+      const fp = formParts(r); if (fp.length) lines.push(`files = {\n${fp.map((f) => `    ${q(f.k)}: ${f.file ? `open(${q(f.v)}, "rb")` : `(None, ${q(f.v)})`},`).join('\n')}\n}`);
+      const args = [q(r.url)]; if (hdr.length) args.push('headers=headers'); if (isJson) args.push('json=payload'); else if (r.data) args.push('data=data'); if (fp.length) args.push('files=files'); if (r.insecure) args.push('verify=False');
       lines.push('', `response = requests.${r.method.toLowerCase()}(${args.join(', ')})`, 'print(response.status_code)', 'print(response.text)');
       return lines.join('\n');
     }
@@ -302,17 +324,17 @@ export function genRequest(r, lang) {
       return `package main\n\nimport (\n\t"fmt"\n\t"io"\n\t"net/http"${r.data ? '\n\t"strings"' : ''}\n)\n\nfunc main() {\n\t${r.data ? `body := strings.NewReader(${'`' + r.data.replace(/`/g, '` + "`" + `') + '`'})\n\treq, err := http.NewRequest(${q(r.method)}, ${q(r.url)}, body)` : `req, err := http.NewRequest(${q(r.method)}, ${q(r.url)}, nil)`}\n\tif err != nil {\n\t\tpanic(err)\n\t}\n${hdr.map(([k, v]) => `\treq.Header.Set(${q(k)}, ${q(v)})`).join('\n')}\n\n\tresp, err := http.DefaultClient.Do(req)\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\tdefer resp.Body.Close()\n\tout, _ := io.ReadAll(resp.Body)\n\tfmt.Println(resp.Status)\n\tfmt.Println(string(out))\n}`;
     }
     case 'php': {
-      return `<?php\n$ch = curl_init(${q(r.url)});\ncurl_setopt($ch, CURLOPT_RETURNTRANSFER, true);\ncurl_setopt($ch, CURLOPT_CUSTOMREQUEST, ${q(r.method)});\n${hdr.length ? `curl_setopt($ch, CURLOPT_HTTPHEADER, [\n${hdr.map(([k, v]) => `    ${q(`${k}: ${v}`)},`).join('\n')}\n]);\n` : ''}${r.data ? `curl_setopt($ch, CURLOPT_POSTFIELDS, ${q(r.data)});\n` : ''}$response = curl_exec($ch);\ncurl_close($ch);\necho $response;`;
+      return `<?php\n$ch = curl_init(${phpStr(r.url)});\ncurl_setopt($ch, CURLOPT_RETURNTRANSFER, true);\ncurl_setopt($ch, CURLOPT_CUSTOMREQUEST, ${phpStr(r.method)});\n${hdr.length ? `curl_setopt($ch, CURLOPT_HTTPHEADER, [\n${hdr.map(([k, v]) => `    ${phpStr(`${k}: ${v}`)},`).join('\n')}\n]);\n` : ''}${r.data ? `curl_setopt($ch, CURLOPT_POSTFIELDS, ${phpStr(r.data)});\n` : ''}${r.form.length ? `curl_setopt($ch, CURLOPT_POSTFIELDS, [\n${formParts(r).map((f) => `    ${phpStr(f.k)} => ${f.file ? `new CURLFile(${phpStr(f.v)})` : phpStr(f.v)},`).join('\n')}\n]);\n` : ''}$response = curl_exec($ch);\ncurl_close($ch);\necho $response;`;
     }
     case 'httpie': {
-      const parts = ['http', r.method === 'GET' && !r.data ? '' : r.method, r.url].filter(Boolean);
-      hdr.forEach(([k, v]) => parts.push(`${k}:${v}`));
+      const parts = ['http', r.form.length ? '-f' : '', r.method === 'GET' && !r.data ? '' : r.method, r.url].filter(Boolean);
+      hdr.forEach(([k, v]) => parts.push(`${k}:${v}`)); formParts(r).forEach((f) => parts.push(`${f.k}${f.file ? '@' : '='}${f.v}`));
       let cmd = parts.map((p) => (/[\s'"&|;<>()$`\\]/.test(p) ? `'${p.replace(/'/g, "'\\''")}'` : p)).join(' ');
       if (r.data) cmd = `echo '${r.data.replace(/'/g, "'\\''")}' | ${cmd}`;
       return cmd;
     }
     case 'curl': {
-      const parts = [`curl`]; if (r.method !== 'GET') parts.push(`-X ${r.method}`); parts.push(`'${r.url}'`);
+      const parts = [`curl`]; if (r.method !== 'GET') parts.push(`-X ${r.method}`); parts.push(`'${r.url.replace(/'/g, '%27')}'`); r.form.forEach((f) => parts.push(`-F '${f.replace(/'/g, "'\\''")}'`));
       hdr.forEach(([k, v]) => parts.push(`-H '${`${k}: ${v}`.replace(/'/g, "'\\''")}'`));
       if (r.data) parts.push(`--data-raw '${r.data.replace(/'/g, "'\\''")}'`);
       return parts.join(' \\\n  ');
@@ -402,8 +424,8 @@ export const intToIp = (n) => [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.
 export const maskOf = (bits) => (bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0);
 export function parseCidr(s) {
   const [ip, b] = s.trim().split('/');
-  const bits = b === undefined ? 32 : +b;
-  if (!(bits >= 0 && bits <= 32)) throw new Error('Prefix length must be 0-32');
+  const bits = b === undefined ? 32 : /^\d+$/.test(b.trim()) ? +b : NaN;
+  if (!(bits >= 0 && bits <= 32)) throw new Error('The prefix length after / must be 0 to 32.');
   const mask = maskOf(bits), addr = ipToInt(ip), net = (addr & mask) >>> 0;
   return { addr, bits, mask, net, bcast: (net | ~mask) >>> 0, size: 2 ** (32 - bits) };
 }

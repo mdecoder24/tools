@@ -1,6 +1,6 @@
 // Transform-engine definitions for text tools.
-import { CASES, slugify, FANCY, fancyToPlain, mdToHtml, sanitize, ghAnchor } from '../../lib/text.js';
-import { shuffle, escHtml } from '../../lib/util.js';
+import { CASES, slugify, FANCY, fancyToPlain, mdToHtml, sanitize, ghAnchor, wordsOf, graphemes, findPhones } from '../../lib/text.js';
+import { shuffle, escHtml, friendlyError } from '../../lib/util.js';
 
 const SAMPLE = `The quick brown fox jumps over the lazy dog.
 Pack my box with five dozen liquor jugs!
@@ -8,7 +8,7 @@ Pack my box with five dozen liquor jugs!
 How vexingly quick daft zebras jump. The quick brown fox jumps again.`;
 const LINES = 'banana\napple\ncherry\napple\n\nDate 10\ndate 2\nbanana';
 const lines = (s) => s.split(/\r?\n/);
-const words = (s) => s.match(/[\p{L}\p{N}’'-]+/gu) ?? [];
+const words = wordsOf;
 const caseDef = (k, sample = 'hello world from Dropkit by Krudex\nuser_profile-ID') => ({ sample, fn: (s) => ({ text: CASES[k](s) }) });
 const fancyDef = (keys) => ({
   sample: 'Dropkit by Krudex 2026', layout: 'stack', inHeight: 90,
@@ -18,7 +18,7 @@ const extract = (re, title, norm = (x) => x) => ({
   sample: 'Contact sales@example.com or +1 (415) 555-0132. Visit https://example.com/docs?ref=1 and www.test.org. #launch #Launch @krudex 3.14 and -42, 1,200.',
   opts: [{ k: 'unique', type: 'check', label: 'Unique only', def: true }, { k: 'sort', type: 'check', label: 'Sort' }],
   fn: (s, o) => {
-    let r = (s.match(re) ?? []).map(norm);
+    let r = (typeof re === 'function' ? re(s) : s.match(re) ?? []).map(norm);
     if (o.unique) r = [...new Map(r.map((x) => [x.toLowerCase(), x])).values()];
     if (o.sort) r.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     return { list: r, listTitle: `${r.length} ${title}` };
@@ -44,7 +44,7 @@ export const defs = {
       { k: 'case', type: 'select', label: 'Case', options: [['none', 'Keep'], ['lower', 'lower'], ['upper', 'UPPER'], ['sentence', 'Sentence']] },
     ],
     fn: (s, o) => {
-      if (o.invisible) s = s.replace(/[​-‍﻿­]/g, '').replace(/ /g, ' ');
+      if (o.invisible) s = s.replace(/[\u200B\uFEFF\u00AD\u2060]/g, '').replace(/(?<![\p{M}\p{L}\p{Extended_Pictographic}\uFE0F\u{1F3FB}-\u{1F3FF}])[\u200C\u200D]|[\u200C\u200D](?![\p{L}\p{Extended_Pictographic}])/gu, '').replace(/\u00A0/g, ' '); // joiners inside emoji and Indic or Arabic words stay
       if (o.quotes) s = s.replace(/[“”„]/g, '"').replace(/[‘’‚]/g, "'");
       let l = lines(s);
       if (o.trim) l = l.map((x) => x.trim());
@@ -75,7 +75,7 @@ export const defs = {
       const para = s.split(/\n\s*\n/).filter((x) => x.trim()).length;
       const freq = {}; w.forEach((x) => { const k = x.toLowerCase(); if (k.length > 3) freq[k] = (freq[k] || 0) + 1; });
       return {
-        stats: [['Words', w.length], ['Characters', [...s].length], ['Sentences', r.sent], ['Paragraphs', para], ['Unique words', new Set(w.map((x) => x.toLowerCase())).size],
+        stats: [['Words', w.length], ['Characters', graphemes(s).length], ['Sentences', r.sent], ['Paragraphs', para], ['Unique words', new Set(w.map((x) => x.toLowerCase())).size],
           ['Avg word length', (w.join('').length / Math.max(1, w.length)).toFixed(1)], ['Reading', `${Math.ceil(w.length / 238)} min`], ['Flesch ease', r.fre.toFixed(0)]],
         table: { title: 'Most frequent words (4+ letters)', head: ['Word', 'Count'], rows: Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 20) },
       };
@@ -83,8 +83,8 @@ export const defs = {
   },
   'character-counter': {
     sample: SAMPLE, layout: 'stack', allowEmpty: true,
-    fn: (s) => ({ stats: [['Characters', [...s].length], ['Without spaces', [...s.replace(/\s/g, '')].length], ['Letters', (s.match(/\p{L}/gu) ?? []).length], ['Digits', (s.match(/\p{N}/gu) ?? []).length],
-      ['Spaces', (s.match(/ /g) ?? []).length], ['Lines', s ? lines(s).length : 0], ['UTF-8 bytes', new TextEncoder().encode(s).length], ['UTF-16 units', s.length]] }),
+    fn: (s) => ({ stats: [['Characters', graphemes(s).length], ['Without spaces', graphemes(s.replace(/\s/g, '')).length], ['Letters', (s.match(/\p{L}/gu) ?? []).length], ['Digits', (s.match(/\p{N}/gu) ?? []).length],
+      ['Spaces', (s.match(/ /g) ?? []).length], ['Lines', s ? lines(s).length : 0], ['UTF-8 bytes', new TextEncoder().encode(s).length], ['UTF-16 units', s.length], ['Code points', [...s].length]] }),
   },
   'reading-time': {
     sample: SAMPLE, layout: 'stack',
@@ -143,18 +143,18 @@ export const defs = {
     fn: (s, o) => { let r = s.replace(o.tabs ? /[ \t]+/g : / +/g, ' '); if (o.punct) r = r.replace(/ +([.,!?;:])/g, '$1'); return { text: lines(r).map((x) => x.trim()).join('\n') }; } },
   'extract-urls': extract(/\b(?:https?:\/\/|www\.)[^\s<>"'()]+[^\s<>"'().,;:!?]/gi, 'URLs'),
   'extract-emails': extract(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, 'email addresses', (x) => x.toLowerCase()),
-  'extract-hashtags': extract(/(?<![\w#])#[\p{L}\p{N}_]+/gu, 'hashtags'),
+  'extract-hashtags': extract(/(?<![\w#&])#(?=[\p{N}_]*[\p{L}\p{M}])[\p{L}\p{N}\p{M}_]+/gu, 'hashtags'),
   'extract-mentions': extract(/(?<![\w@])@[\w.]+\w/g, 'mentions'),
   'extract-numbers': { ...extract(/-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?/g, 'numbers'), opts: [{ k: 'unique', type: 'check', label: 'Unique only' }, { k: 'sort', type: 'check', label: 'Sort' }] },
-  'extract-phone-numbers': extract(/(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,4}\)[\s.-]?)?\d{2,4}[\s.-]?\d{3,4}[\s.-]?\d{3,4}/g, 'phone numbers', (x) => x.trim()),
+  'extract-phone-numbers': extract(findPhones, 'phone numbers', (x) => x.trim()),
   'camel-case': caseDef('camel'), 'pascal-case': caseDef('pascal'), 'snake-case': caseDef('snake'), 'kebab-case': caseDef('kebab'),
   'constant-case': caseDef('constant'), 'dot-case': caseDef('dot'), 'path-case': caseDef('path'),
   lowercase: caseDef('lower', 'HELLO World'), uppercase: caseDef('upper', 'hello world'),
   'title-case': caseDef('title', 'the lord of the rings: the return of the king'), 'sentence-case': caseDef('sentence', 'THIS IS LOUD. this is quiet! and i agree.'),
   'slug-generator': {
     sample: 'Ten Tips for Café Owners & Baristas (2026 Edition)!',
-    opts: [{ k: 'sep', type: 'select', label: 'Separator', options: [['-', 'Hyphen'], ['_', 'Underscore'], ['.', 'Dot']] }, { k: 'lower', type: 'check', label: 'Lowercase', def: true }, { k: 'max', type: 'number', label: 'Max length (0 = none)', def: 0 }],
-    fn: (s, o) => ({ text: lines(s).map((x) => { let r = slugify(x, o.sep, o.lower); if (o.max > 0) r = r.slice(0, o.max).replace(new RegExp(`\\${o.sep}+$`), ''); return r; }).join('\n') }),
+    opts: [{ k: 'sep', type: 'select', label: 'Separator', options: [['-', 'Hyphen'], ['_', 'Underscore'], ['.', 'Dot']] }, { k: 'lower', type: 'check', label: 'Lowercase', def: true }, { k: 'intl', type: 'check', label: 'Keep non-Latin letters (हिन्दी, 中文…)', def: true }, { k: 'max', type: 'number', label: 'Max length (0 = none)', def: 0 }],
+    fn: (s, o) => ({ text: lines(s).map((x) => { let r = slugify(x, o.sep, o.lower, !o.intl); if (o.max > 0) r = r.slice(0, o.max).replace(new RegExp(`\\${o.sep}+$`), ''); return r; }).join('\n') }),
   },
   'find-replace': {
     sample: 'Colour, colour and more colour.',
@@ -163,7 +163,7 @@ export const defs = {
       if (!o.find) return { text: s };
       let src = o.regex ? o.find : o.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       if (o.whole) src = `\\b${src}\\b`;
-      let re; try { re = new RegExp(src, o.ci ? 'gi' : 'g'); } catch (e) { return { error: e.message }; }
+      let re; try { re = new RegExp(src, `g${o.ci ? 'i' : ''}${o.regex ? 'm' : ''}`); } catch (e) { return { error: friendlyError(e) }; }
       const n = (s.match(re) ?? []).length;
       return { text: s.replace(re, o.regex ? o.rep : o.rep.replace(/\$/g, '$$$$')), label: `${n} replacement${n === 1 ? '' : 's'}` };
     },
@@ -204,11 +204,11 @@ export const defs = {
     fn: (s, o) => {
       let inCode = false; const out = []; const used = {};
       for (const l of lines(s)) {
-        if (/^```/.test(l)) inCode = !inCode;
+        if (/^\s*(```|~~~)/.test(l)) inCode = !inCode;
         const m = !inCode && l.match(/^(#{1,6})\s+(.+?)\s*#*$/);
         if (!m || m[1].length < o.min || m[1].length > o.max) continue;
         let a = ghAnchor(m[2]); if (used[a] != null) a = `${a}-${++used[a]}`; else used[a] = 0;
-        out.push(`${'  '.repeat(m[1].length - o.min)}${o.bullet} [${m[2].replace(/[[\]]/g, '')}](#${a})`);
+        out.push(`${(o.bullet === '1.' ? '   ' : '  ').repeat(m[1].length - o.min)}${o.bullet} [${m[2].replace(/[[\]]/g, '')}](#${a})`);
       }
       return { text: out.join('\n') };
     },
@@ -227,16 +227,19 @@ export const defs = {
     sample: 'Title\n=====\n\n*  item one\n+ item two\n\n\n\nSub\n---\nText   with trailing   \n',
     opts: [{ k: 'bullet', type: 'select', label: 'Bullet', options: [['-', '-'], ['*', '*']] }],
     fn: (s, o) => {
-      let r = s.replace(/\r\n/g, '\n').replace(/^(.+)\n=+\s*$/gm, '# $1').replace(/^(.+)\n-{2,}\s*$/gm, '## $1')
+      const keep = []; const hold = (m) => { keep.push(m); return `\u0000${keep.length - 1}\u0000`; }; // code blocks and front matter stay exactly as written
+      let r = s.replace(/\r\n/g, '\n').replace(/^---\n[\s\S]*?\n---(?=\n|$)/, hold).replace(/^( {0,3})(```+|~~~+)[^\n]*\n[\s\S]*?(?:^ {0,3}\2[^\n]*$|(?![\s\S]))/gm, hold)
+        .replace(/^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*$/gm, (m, c, at, all) => (c === '-' && !/\s/.test(m.trim()) && /[^\n]\n$/.test(all.slice(0, at)) ? m : hold('---')))
+        .replace(/^(.+)\n=+\s*$/gm, '# $1').replace(/^(.+)\n-{2,}\s*$/gm, '## $1')
         .replace(/^(\s*)[*+-]\s+/gm, `$1${o.bullet} `).replace(/^(#{1,6})([^#\s])/gm, '$1 $2').replace(/[ \t]+$/gm, '')
         .replace(/\n{3,}/g, '\n\n').replace(/([^\n])\n(#{1,6} )/g, '$1\n\n$2').replace(/^(#{1,6} .+)\n([^\n#])/gm, '$1\n\n$2');
-      return { text: r.trim() + '\n' };
+      return { text: r.trim().replace(/\u0000(\d+)\u0000/g, (_, i) => keep[i]) + '\n' };
     },
   },
   'duplicate-word-finder': {
     sample: 'This is is a test. The the cat really really likes the garden and the garden likes the cat.', layout: 'stack',
     fn: (s) => {
-      const doubles = [...s.matchAll(/\b(\p{L}+)\s+\1\b/giu)].map((m) => m[0]);
+      const doubles = [...s.matchAll(/(?<![\p{L}\p{M}\p{N}])([\p{L}\p{M}]+)\s+\1(?![\p{L}\p{M}\p{N}])/giu)].map((m) => m[0]);
       const freq = {}; words(s).forEach((w) => { const k = w.toLowerCase(); if (k.length > 2) freq[k] = (freq[k] || 0) + 1; });
       return { list: doubles, listTitle: `${doubles.length} accidental doubles`, table: { title: 'Most used words', head: ['Word', 'Count'], rows: Object.entries(freq).filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 30) } };
     },
@@ -246,7 +249,7 @@ export const defs = {
     opts: [{ k: 'min', type: 'number', label: 'Min words', def: 3 }, { k: 'max', type: 'number', label: 'Max words', def: 6 }],
     fn: (s, o) => {
       const w = words(s.toLowerCase()); const f = {};
-      for (let n = Math.max(2, o.min); n <= Math.max(o.min, o.max); n++) for (let i = 0; i + n <= w.length; i++) { const p = w.slice(i, i + n).join(' '); f[p] = (f[p] || 0) + 1; }
+      for (let n = Math.max(2, +o.min || 2), top = Math.min(20, Math.max(n, +o.max || 0)); n <= top; n++) for (let i = 0; i + n <= w.length; i++) { const p = w.slice(i, i + n).join(' '); f[p] = (f[p] || 0) + 1; }
       let rows = Object.entries(f).filter(([, c]) => c > 1).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length);
       rows = rows.filter(([p, c]) => !rows.some(([q, d]) => q !== p && d === c && q.includes(p)));
       return { table: { head: ['Phrase', 'Times'], rows: rows.slice(0, 100) }, note: `${rows.length} repeated phrases` };
@@ -268,7 +271,7 @@ export const defs = {
     fn: (s, o) => {
       let r = s;
       if (o.dir === 'straight') { r = r.replace(/[“”„‟″]/g, '"').replace(/[‘’‚‛′]/g, "'"); if (o.dash) r = r.replace(/[—–]/g, '-').replace(/…/g, '...'); }
-      else { r = r.replace(/(^|[\s(\[{])"/g, '$1“').replace(/"/g, '”').replace(/(^|[\s(\[{])'/g, '$1‘').replace(/'/g, '’'); if (o.dash) r = r.replace(/---/g, '—').replace(/--/g, '–').replace(/\.\.\./g, '…'); }
+      else { r = r.replace(/(^|[\s(\[{—–‘'])"/g, '$1“').replace(/"/g, '”').replace(/(^|[\s(\[{—–“])'/g, '$1‘').replace(/'/g, '’'); if (o.dash) r = r.replace(/---/g, '—').replace(/--/g, '–').replace(/\.\.\./g, '…'); }
       return { text: r };
     },
   },

@@ -107,7 +107,8 @@ export function CopyBtn({ text, label = 'Copy', small }) {
         setTimeout(() => setDone(false), 1200);
       }}
       disabled={!text}
-      aria-label={label}
+      aria-label={label || 'Copy'}
+      title={label ? undefined : 'Copy'}
     >
       {done ? <Check size={14} /> : <Copy size={14} />}
       {label && <span>{label}</span>}

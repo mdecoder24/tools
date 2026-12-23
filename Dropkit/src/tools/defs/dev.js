@@ -1,5 +1,5 @@
 // Transform-engine definitions for developer tools.
-import { escHtml, bytesToHex, b64url, b64ToBytes, bytesToB64, toCSV, csvObjects, isNum, randInt } from '../../lib/util.js';
+import { escHtml, bytesToHex, b64url, b64ToBytes, bytesToB64, toCSV, csvObjects, isPlainNum, randInt, parseJSON, bigNumberNote, friendlyError } from '../../lib/util.js';
 import { MORSE } from '../../lib/text.js';
 import { HTTP_STATUS, HEADERS, MIME, GIT, GITIGNORE } from '../../lib/refdata.js';
 import { mockRows, PRESETS, GENERATORS } from '../../lib/mock.js';
@@ -10,7 +10,6 @@ import {
 
 const enc = new TextEncoder();
 const dec = (b) => new TextDecoder('utf-8', { fatal: true }).decode(b);
-const parseJSON = (s) => { try { return JSON.parse(s); } catch (e) { throw new Error(`Invalid JSON: ${e.message}`); } };
 const JSON_SAMPLE = '{"store":{"name":"Krudex","open":true,"book":[{"title":"Dune","price":9.99,"tags":["sci-fi"]},{"title":"Emma","price":5.5,"author":null}]}}';
 const indentOpt = { k: 'indent', type: 'select', label: 'Indent', options: [['2', '2 spaces'], ['4', '4 spaces'], ['\t', 'Tab']] };
 const ind = (o) => (o.indent === '\t' ? '\t' : ' '.repeat(+o.indent || 2));
@@ -42,10 +41,10 @@ const genDef = (lang) => ({ in: 'none', opts: reqForm, fn: (_, o) => ({ text: ge
 function decodeJwt(t) {
   const parts = t.trim().split('.');
   if (parts.length < 2) throw new Error('A JWT has three dot-separated parts.');
-  const j = (p) => JSON.parse(dec(b64ToBytes(p)));
+  const j = (p) => { try { return JSON.parse(dec(b64ToBytes(p))); } catch { throw new Error('That isn’t a readable JWT. Check that you copied the whole token.'); } };
   return { header: j(parts[0]), payload: j(parts[1]), sig: parts[2] ?? '', parts };
 }
-const fmtTime = (s) => (typeof s === 'number' ? `${new Date(s * 1000).toISOString()} (${s})` : s);
+const fmtTime = (s) => (typeof s === 'number' && Math.abs(s) < 8e12 ? `${new Date(s * 1000).toISOString()} (${s})` : s);
 function jwtRows(d) {
   const now = Date.now() / 1000, p = d.payload;
   const rows = [['Algorithm', d.header.alg], ['Type', d.header.typ]];
@@ -104,7 +103,7 @@ export function base32Decode(s) {
 const sqlVal = (v, dialect) => {
   if (v === null || v === undefined || v === '') return 'NULL';
   if (typeof v === 'boolean') return dialect === 'sqlserver' || dialect === 'mysql' ? (v ? '1' : '0') : v ? 'TRUE' : 'FALSE';
-  if (typeof v === 'number' || isNum(v)) return String(v);
+  if (typeof v === 'number' || isPlainNum(v)) return String(v);
   if (typeof v === 'object') return `'${JSON.stringify(v).replace(/'/g, "''")}'`;
   return `'${String(v).replace(/'/g, "''")}'`;
 };
@@ -114,7 +113,7 @@ function inserts(rows, cols, o) {
   const colList = cols.map((c) => qi(c, o.dialect)).join(', ');
   const out = [];
   if (o.create) {
-    const type = (c) => { const vals = rows.map((r) => r[c]).filter((v) => v !== '' && v != null); if (vals.length && vals.every((v) => /^-?\d+$/.test(String(v)))) return 'INTEGER'; if (vals.length && vals.every((v) => isNum(v))) return o.dialect === 'mysql' ? 'DOUBLE' : 'NUMERIC'; if (vals.length && vals.every((v) => typeof v === 'boolean')) return o.dialect === 'sqlserver' ? 'BIT' : 'BOOLEAN'; return o.dialect === 'sqlserver' ? 'NVARCHAR(255)' : 'TEXT'; };
+    const type = (c) => { const vals = rows.map((r) => r[c]).filter((v) => v !== '' && v != null); if (vals.length && vals.every((v) => /^-?\d+$/.test(String(v)) && isPlainNum(String(v)))) return vals.some((v) => Math.abs(+v) > 2147483647) ? 'BIGINT' : 'INTEGER'; if (vals.length && vals.every((v) => isPlainNum(String(v)))) return o.dialect === 'mysql' ? 'DOUBLE' : 'NUMERIC'; if (vals.length && vals.every((v) => typeof v === 'boolean')) return o.dialect === 'sqlserver' ? 'BIT' : 'BOOLEAN'; return o.dialect === 'sqlserver' ? 'NVARCHAR(255)' : 'TEXT'; };
     out.push(`CREATE TABLE ${t} (\n${cols.map((c) => `  ${qi(c, o.dialect)} ${type(c)}`).join(',\n')}\n);\n`);
   }
   const batch = Math.max(1, +o.batch || 1);
@@ -137,8 +136,8 @@ function flatten(o, sep = '.', pre = '', out = {}) {
 function unflatten(o, sep = '.') {
   const r = {};
   for (const [path, v] of Object.entries(o)) {
-    const keys = path.split(sep); let cur = r;
-    keys.forEach((k, i) => { if (i === keys.length - 1) cur[k] = v; else { cur[k] ??= /^\d+$/.test(keys[i + 1]) ? [] : {}; cur = cur[k]; } });
+    const keys = path.split(sep); let cur = r; if (keys.some((k) => k === '__proto__' || k === 'constructor' || k === 'prototype')) throw new Error(`“${path}” can’t be used as a key.`);
+    keys.forEach((k, i) => { if (i === keys.length - 1) cur[k] = v; else { if (cur[k] === null || typeof cur[k] !== 'object') { if (k in cur) throw new Error(`“${path}” clashes with another key: ${keys.slice(0, i + 1).join(sep)} is already a value.`); cur[k] = /^\d+$/.test(keys[i + 1]) ? [] : {}; } cur = cur[k]; } });
   }
   return r;
 }
@@ -184,6 +183,7 @@ export const defs = {
       if (o.iat) payload.iat = now; if (+o.exp > 0) payload.exp = now + o.exp * 60;
       const header = { alg: o.alg, typ: 'JWT' };
       const data = `${b64url(enc.encode(JSON.stringify(header)))}.${b64url(enc.encode(JSON.stringify(payload)))}`;
+      if (HS[o.alg] && !o.secret) return { error: 'Enter a secret to sign with.' };
       if (HS[o.alg]) return { big: ['JWT', `${data}.${await hmacSign(o.alg, o.secret, data)}`] };
       const a = ASYM[o.alg]; let priv, pubPem = '';
       if (o.key.trim()) {
@@ -287,7 +287,9 @@ export const defs = {
     sample: "-- top users\nSELECT id,\n       name\nFROM users /* active only */\nWHERE active = TRUE\n  AND name <> 'a  b';",
     fn: (s) => {
       const parts = s.match(/'(?:''|[^'])*'|"(?:""|[^"])*"|--[^\n]*|\/\*[\s\S]*?\*\/|[^'"/-]+|[/-]/g) ?? [];
-      return { text: parts.filter((p) => !p.startsWith('--') && !p.startsWith('/*')).map((p) => (/^['"]/.test(p) ? p : p.replace(/\s+/g, ' '))).join('').replace(/\s*([(),;=<>])\s*/g, '$1').replace(/\s+/g, ' ').trim() };
+      const body = parts.map((p) => (p.startsWith('--') || p.startsWith('/*') ? ' ' : p)); const keep = [];
+      const r = body.map((p) => (/^['"]/.test(p) ? `\u0000${keep.push(p) - 1}\u0000` : p)).join('').replace(/\s+/g, ' ').replace(/\s*([(),;=<>])\s*/g, '$1').trim();
+      return { text: r.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[i]) }; // quoted text is never touched
     },
   },
   'yaml-formatter': {
@@ -301,7 +303,7 @@ export const defs = {
     sample: 'server:\n  port: 8080\n  hosts:\n    - a.example.com\n    - b.example.com\ndebug: false',
     opts: [{ k: 'dir', type: 'select', label: 'Direction', options: [['y2j', 'YAML → JSON'], ['j2y', 'JSON → YAML']] }],
     fn: async (s, o) => { const yaml = await import('js-yaml');
-      try { return { text: o.dir === 'y2j' ? JSON.stringify(yaml.load(s), null, 2) : yaml.dump(JSON.parse(s), { lineWidth: 100 }) }; } catch (e) { return { error: e.message }; } },
+      try { return { text: o.dir === 'y2j' ? JSON.stringify(yaml.load(s), null, 2) : yaml.dump(parseJSON(s), { lineWidth: 100 }) }; } catch (e) { return { error: e.message }; } },
   },
   'xml-formatter': {
     sample: '<?xml version="1.0"?><catalog><book id="1"><title>Dune</title><price currency="USD">9.99</price></book><book id="2"><title>Emma</title><!-- classic --></book></catalog>',
@@ -400,12 +402,12 @@ export const defs = {
       return [/\p{C}|\s/u.test(c) ? '⍰' : c, `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`, [...enc.encode(c)].map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' '), c.split('').map((u) => u.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')).join(' '), cat];
     }) } }),
   },
-  'json-minifier': { sample: JSON.stringify(JSON.parse(JSON_SAMPLE), null, 2), fn: (s) => { const out = JSON.stringify(parseJSON(s)); return { text: out, label: `Minified · saved ${Math.max(0, s.length - out.length).toLocaleString()} chars (${Math.round((1 - out.length / s.length) * 100)}%)` }; } },
+  'json-minifier': { sample: JSON.stringify(JSON.parse(JSON_SAMPLE), null, 2), fn: (s) => { const out = JSON.stringify(parseJSON(s)); return { text: out, note: bigNumberNote(s), label: `Minified · saved ${Math.max(0, s.length - out.length).toLocaleString()} chars (${Math.round((1 - out.length / s.length) * 100)}%)` }; } },
   'json-sort-keys': { sample: '{"b":1,"a":{"z":true,"c":[{"y":1,"x":2}]}}', opts: [indentOpt], fn: (s, o) => ({ text: JSON.stringify(sortKeys(parseJSON(s)), null, ind(o)) }) },
   'json-flatten': { sample: JSON_SAMPLE, opts: [{ k: 'sep', label: 'Separator', def: '.' }], fn: (s, o) => ({ text: JSON.stringify(flatten(parseJSON(s), o.sep || '.'), null, 2) }) },
   'json-unflatten': { sample: '{"user.name":"Ada","user.tags.0":"admin","user.tags.1":"dev","active":true}', opts: [{ k: 'sep', label: 'Separator', def: '.' }], fn: (s, o) => ({ text: JSON.stringify(unflatten(parseJSON(s), o.sep || '.'), null, 2) }) },
   'json-escape': { sample: 'Line one\n"quoted" \\ tab\tend', opts: [{ k: 'quotes', type: 'check', label: 'Wrap in quotes', def: true }], fn: (s, o) => { const j = JSON.stringify(s); return { text: o.quotes ? j : j.slice(1, -1) }; } },
-  'json-unescape': { sample: '"Line one\\n\\"quoted\\" \\u00e9"', fn: (s) => { const t = s.trim(); try { return { text: JSON.parse(/^".*"$/s.test(t) ? t : `"${t}"`) }; } catch (e) { return { error: e.message }; } } },
+  'json-unescape': { sample: '"Line one\\n\\"quoted\\" \\u00e9"', fn: (s) => { const t = s.trim(); try { return { text: JSON.parse(/^".*"$/s.test(t) ? t : `"${t.replace(/\r?\n/g, '\\n').replace(/(?<!\\)((?:\\\\)*)"/g, '$1\\"')}"`) }; } catch { return { error: 'That isn’t a valid escaped string. Look for a backslash that isn’t followed by n, t, r, b, f, u, /, \\ or a quote.' }; } } },
   'json-path': {
     sample: JSON_SAMPLE, layout: 'stack', inHeight: 160,
     opts: [{ k: 'path', label: 'JSONPath', def: '$.store.book[?(@.price < 9)].title', mono: true, wide: true }],
@@ -415,8 +417,8 @@ export const defs = {
     fn: (s, o) => ({ text: jsonToTs(parseJSON(s), o.name || 'Root', { useType: o.type, optionalNull: o.opt }) }) },
   'url-parser': {
     sample: 'https://user:pass@shop.example.com:8443/en/items/42?color=red&size=M&tag=a&tag=b#reviews', layout: 'stack', inHeight: 70,
-    fn: (s) => { const u = new URL(s.trim()); return { rows: [['Protocol', u.protocol], ['Username', u.username || '—'], ['Password', u.password ? '•'.repeat(u.password.length) : '—'], ['Host', u.host], ['Hostname', u.hostname], ['Port', u.port || `(default ${u.protocol === 'https:' ? 443 : 80})`], ['Path', u.pathname], ['Query', u.search || '—'], ['Fragment', u.hash || '—'], ['Origin', u.origin]],
-      table: { title: 'Query parameters', head: ['Key', 'Value'], rows: [...u.searchParams] }, list: u.pathname.split('/').filter(Boolean).map(decodeURIComponent), listTitle: 'Path segments' }; },
+    fn: (s) => { const t = s.trim(); const u = new URL(/^[a-z][\w+.-]*:/i.test(t) && !/^[\w.-]+:\d+(\/|$)/.test(t) ? t : `https://${t}`); const safe = (x) => { try { return decodeURIComponent(x); } catch { return x; } }; return { rows: [['Protocol', u.protocol], ['Username', u.username || '—'], ['Password', u.password ? '•'.repeat(u.password.length) : '—'], ['Host', u.host], ['Hostname', u.hostname], ['Port', u.port || (({ 'https:': '(default 443)', 'http:': '(default 80)', 'ftp:': '(default 21)', 'ws:': '(default 80)', 'wss:': '(default 443)' })[u.protocol] ?? '—')], ['Path', u.pathname], ['Query', u.search || '—'], ['Fragment', u.hash || '—'], ['Origin', u.origin]],
+      table: { title: 'Query parameters', head: ['Key', 'Value'], rows: [...u.searchParams] }, list: u.pathname.split('/').filter(Boolean).map(safe), listTitle: 'Path segments' }; },
   },
   'query-string-parser': {
     sample: '?q=hello%20world&page=2&filters[]=red&filters[]=blue&empty=&flag', layout: 'stack', inHeight: 70,
@@ -527,7 +529,7 @@ export const defs = {
   'sql-in-clause': {
     sample: 'apple\nbanana\ncherry\n42', opts: [{ k: 'quote', type: 'select', label: 'Values', options: [['auto', 'Auto'], ['str', 'Always quote'], ['num', 'Never quote']] }, { k: 'col', label: 'Column (optional)', def: 'name' }, { k: 'dedupe', type: 'check', label: 'Remove duplicates', def: true }],
     fn: (s, o) => { let v = s.split(/[\n,\t]+/).map((x) => x.trim()).filter(Boolean); if (o.dedupe) v = [...new Set(v)];
-      const vals = v.map((x) => (o.quote === 'num' || (o.quote === 'auto' && isNum(x)) ? x : `'${x.replace(/'/g, "''")}'`));
+      const vals = v.map((x) => (o.quote === 'num' || (o.quote === 'auto' && isPlainNum(x)) ? x : `'${x.replace(/'/g, "''")}'`));
       return { text: `${o.col ? o.col + ' ' : ''}IN (${vals.join(', ')})`, label: `${vals.length} values` }; },
   },
   'html-formatter': { sample: '<div class="card"><h2>Title</h2><p>Some <b>bold</b> text.</p><ul><li>One</li><li>Two</li></ul><img src="a.png"><script>let x = 1;</script></div>', opts: [indentOpt], fn: (s, o) => ({ text: formatMarkup(s, { indent: ind(o) }) }) },
@@ -556,12 +558,12 @@ export const defs = {
   'regex-escape': { sample: 'Price: $9.99 (approx.) [sale]*', fn: (s) => ({ text: s.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&') }) },
   'regex-splitter': {
     sample: 'apples, oranges;bananas |  kiwis', opts: [{ k: 're', label: 'Split on (regex)', def: '\\s*[,;|]\\s*', mono: true }, { k: 'flags', label: 'Flags', def: '' }, { k: 'empty', type: 'check', label: 'Drop empty parts', def: true }],
-    fn: (s, o) => { let re; try { re = new RegExp(o.re, o.flags); } catch (e) { return { error: e.message }; } let p = s.split(re); if (o.empty) p = p.filter((x) => x !== '' && x !== undefined); return { list: p.map(String), listTitle: `${p.length} parts` }; },
+    fn: (s, o) => { let re; try { re = new RegExp(o.re, o.flags); } catch (e) { return { error: friendlyError(e) }; } let p = s.split(re); if (o.empty) p = p.filter((x) => x !== '' && x !== undefined); return { list: p.map(String), listTitle: `${p.length} parts` }; },
   },
   'regex-match-extractor': {
     sample: 'Order #1042 shipped 2026-03-01; order #1077 shipped 2026-04-12.',
     opts: [{ k: 're', label: 'Regex', def: '#(\\d+) shipped (\\d{4}-\\d{2}-\\d{2})', mono: true }, { k: 'flags', label: 'Flags', def: 'g' }, { k: 'group', type: 'number', label: 'Capture group (0 = whole match)', def: 0 }, { k: 'unique', type: 'check', label: 'Unique only' }],
-    fn: (s, o) => { let re; try { re = new RegExp(o.re, o.flags.includes('g') ? o.flags : o.flags + 'g'); } catch (e) { return { error: e.message }; }
+    fn: (s, o) => { let re; try { re = new RegExp(o.re, o.flags.includes('g') ? o.flags : o.flags + 'g'); } catch (e) { return { error: friendlyError(e) }; }
       const m = [...s.matchAll(re)]; let list = m.map((x) => x[+o.group || 0] ?? ''); if (o.unique) list = [...new Set(list)];
       return { list, listTitle: `${list.length} matches`, table: m[0]?.length > 1 ? { head: ['Match', ...m[0].slice(1).map((_, i) => `$${i + 1}`)], rows: m.map((x) => [...x]) } : undefined }; },
   },
@@ -581,7 +583,7 @@ export const defs = {
   'cidr-splitter': {
     sample: '10.0.0.0/16', layout: 'stack', inHeight: 50,
     opts: [{ k: 'mode', type: 'select', label: 'Split by', options: [['prefix', 'New prefix length'], ['count', 'Number of subnets']] }, { k: 'val', type: 'number', label: 'Value', def: 20 }],
-    fn: (s, o) => { const c = parseCidr(s); const nb = o.mode === 'prefix' ? +o.val : c.bits + Math.ceil(Math.log2(Math.max(1, +o.val)));
+    fn: (s, o) => { const c = parseCidr(s); if (o.val === '' || !Number.isInteger(+o.val)) return { error: 'Enter a whole number to split by.' }; const nb = o.mode === 'prefix' ? +o.val : c.bits + Math.ceil(Math.log2(Math.max(1, +o.val)));
       if (nb < c.bits || nb > 32) return { error: `New prefix must be between /${c.bits} and /32.` }; const n = 2 ** (nb - c.bits); if (n > 4096) return { error: `That makes ${n.toLocaleString()} subnets; pick a shorter prefix (max 4096 shown).` };
       const sz = 2 ** (32 - nb);
       return { table: { head: ['#', 'Subnet', 'First host', 'Last host', 'Broadcast', 'Hosts'], rows: Array.from({ length: n }, (_, i) => { const net = c.net + i * sz; return [i + 1, `${intToIp(net)}/${nb}`, intToIp(nb >= 31 ? net : net + 1), intToIp(nb >= 31 ? net + sz - 1 : net + sz - 2), intToIp(net + sz - 1), nb >= 31 ? sz : sz - 2]; }) } }; },
@@ -593,7 +595,7 @@ export const defs = {
   'ipv6-calculator': {
     sample: '2001:db8:0:0:8a2e:0:370:7334/64', layout: 'stack', inHeight: 50,
     fn: (s) => {
-      const prefix = s.includes('/') ? +s.split('/')[1] : 128; const g = expandIPv6(s);
+      const prefix = s.includes('/') ? +s.split('/')[1] : 128; if (!Number.isInteger(prefix) || prefix < 0 || prefix > 128) throw new Error('The prefix length after / must be 0 to 128.'); const g = expandIPv6(s);
       const n = BigInt('0x' + g.join('')); const mask = prefix === 0 ? 0n : ((1n << 128n) - 1n) ^ ((1n << BigInt(128 - prefix)) - 1n);
       const net = n & mask, last = net | (((1n << 128n) - 1n) ^ mask);
       const toG = (x) => x.toString(16).padStart(32, '0').match(/.{4}/g);
@@ -604,7 +606,7 @@ export const defs = {
   },
   'ip-converter': {
     sample: '192.168.1.1', layout: 'stack', inHeight: 50, inLabel: 'IPv4 address, integer or hex',
-    fn: (s) => { const t = s.trim(); const n = /^\d+$/.test(t) ? +t >>> 0 : /^0x[0-9a-f]+$/i.test(t) ? parseInt(t, 16) >>> 0 : ipToInt(t);
+    fn: (s) => { const t = s.trim(); if (/^\d+$/.test(t) && +t > 4294967295) return { error: 'The largest IPv4 integer is 4294967295.' }; const n = /^\d+$/.test(t) ? +t >>> 0 : /^0x[0-9a-f]+$/i.test(t) ? parseInt(t, 16) >>> 0 : ipToInt(t);
       return { rows: [['Dotted decimal', intToIp(n)], ['Integer', n], ['Hex', `0x${n.toString(16).toUpperCase().padStart(8, '0')}`], ['Binary', n.toString(2).padStart(32, '0').match(/.{8}/g).join('.')], ['Octal octets', intToIp(n).split('.').map((x) => (+x).toString(8).padStart(4, '0')).join('.')],
         ['IPv4-mapped IPv6', `::ffff:${intToIp(n)}`], ['IPv6 (hex)', `::ffff:${(n >>> 16).toString(16)}:${(n & 0xffff).toString(16)}`], ['Reverse DNS', `${intToIp(n).split('.').reverse().join('.')}.in-addr.arpa`]] }; },
   },
@@ -614,13 +616,14 @@ export const defs = {
       { k: 'oct', label: 'Or type octal / symbolic (overrides)', placeholder: '644 or rwxr-x---', mono: true }],
     fn: (_, o) => {
       let bits = [0, 1, 2].map((i) => [0, 1, 2].map((j) => !!o[`p${i}${j}`]));
-      const t = (o.oct || '').trim();
+      const t = (o.oct || '').trim(); let sp = 0;
+      if (/^[0-7]{3,4}$/.test(t)) sp = t.length === 4 ? +t[0] : 0;
       if (/^[0-7]{3,4}$/.test(t)) bits = t.slice(-3).split('').map((d) => [4, 2, 1].map((b) => !!(+d & b)));
-      else if (/^[r-][w-][xsStT-][r-][w-][xsS-][r-][w-][xtT-]$/.test(t)) bits = [0, 3, 6].map((k) => [0, 1, 2].map((j) => t[k + j] !== '-' && t[k + j] !== 'S' && t[k + j] !== 'T'));
+      else if (/^[r-][w-][xsStT-][r-][w-][xsS-][r-][w-][xtT-]$/.test(t)) { sp = (/s/i.test(t[2]) ? 4 : 0) + (/s/i.test(t[5]) ? 2 : 0) + (/t/i.test(t[8]) ? 1 : 0); bits = [0, 3, 6].map((k) => [0, 1, 2].map((j) => t[k + j] !== '-' && t[k + j] !== 'S' && t[k + j] !== 'T')); }
       else if (t) return { error: 'Use 3-digit octal like 755 or symbolic like rwxr-xr-x.' };
-      const oct = bits.map((b) => b[0] * 4 + b[1] * 2 + b[2] * 1).join(''); const sym = bits.map((b) => b.map((x, j) => (x ? CHMOD[j] : '-')).join('')).join('');
+      const oct = (sp || '') + bits.map((b) => b[0] * 4 + b[1] * 2 + b[2] * 1).join(''); const sym = bits.map((b, i) => { const on = sp & (4 >> i), ch = i === 2 ? 't' : 's'; return b.map((x, j) => (j === 2 && on ? (x ? ch : ch.toUpperCase()) : x ? CHMOD[j] : '-')).join(''); }).join('');
       const umask = bits.map((b) => 7 - (b[0] * 4 + b[1] * 2 + b[2])).join('');
-      return { big: ['chmod', oct], rows: [['Symbolic', sym], ['Command', `chmod ${oct} file`], ['ls -l shows', `-${sym}`], ['Equivalent umask (files from 777)', umask], ['Owner', bits[0].map((x, j) => (x ? ['read', 'write', 'execute'][j] : '')).filter(Boolean).join(', ') || 'none']] };
+      return { big: ['chmod', oct], rows: [['Symbolic', sym], ['Command', `chmod ${oct} file`], ['ls -l shows', `-${sym}`], ['Equivalent umask (files from 777)', umask], sp ? ['Special bits', [sp & 4 && 'setuid', sp & 2 && 'setgid', sp & 1 && 'sticky'].filter(Boolean).join(', ')] : null, ['Owner', bits[0].map((x, j) => (x ? ['read', 'write', 'execute'][j] : '')).filter(Boolean).join(', ') || 'none']] };
     },
   },
 };
@@ -649,6 +652,8 @@ function runSandboxedJs(code) {
       for(const k of ['log','info','warn','error','debug']) console[k]=(...a)=>send((k==='log'||k==='info'||k==='debug'?'':k.toUpperCase()+': ')+a.map(fmt).join(' '));
       console.table=(d)=>send(fmt(d));
       window.onerror=(m,s,l,c,e)=>{send('Uncaught '+(e?e.stack||e:m));};
+      window.addEventListener('error',()=>setTimeout(()=>parent.postMessage({id,done:true},'*'),0));
+    <\/script><script>
       (async()=>{try{${'\n'}${code.replace(/<\/script/gi, '<\\/script')}${'\n'}}catch(e){send('Uncaught '+(e.stack||e))}finally{setTimeout(()=>parent.postMessage({id,done:true},'*'),0)}})();
     <\/script>`;
     document.body.appendChild(iframe);

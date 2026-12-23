@@ -33,7 +33,7 @@ const SVG_SAMPLE = `<?xml version="1.0" encoding="UTF-8"?>
 </svg>`;
 function parseSvg(s) {
   const d = new DOMParser().parseFromString(s, 'image/svg+xml'); const err = d.querySelector('parsererror'); const root = d.documentElement;
-  if (err || root.nodeName.toLowerCase() !== 'svg') throw new Error('This is not valid SVG markup.');
+  if (err || root.nodeName.toLowerCase() !== 'svg') throw new Error(s.trim() ? 'This is not valid SVG markup.' : 'Paste some SVG code first.');
   return { d, root };
 }
 async function safeSvg(s) { const { default: DOMPurify } = await import('dompurify'); return DOMPurify.sanitize(s, { USE_PROFILES: { svg: true, svgFilters: true } }); }
@@ -50,6 +50,28 @@ function svgReport(s) {
   if (/<!ENTITY/i.test(s)) risky.push('XML entity declarations');
   return { root, counts, risky, all };
 }
+const NUM = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
+const roundTo = (m, p) => String(+(+m).toFixed(p) || 0);
+/** Rounds every number in a list, adding a space where rounding removed the only separator (.999.999 → 1 1, not 11). */
+function roundList(v, p) {
+  let out = '', last = 0, prev = false;
+  for (const m of v.matchAll(NUM)) { const gap = v.slice(last, m.index), n = roundTo(m[0], p); out += gap; if (!gap && prev && n[0] !== '-') out += ' '; out += n; prev = true; last = m.index + m[0].length; }
+  return (out + v.slice(last)).replace(/\s+/g, ' ').trim();
+}
+/** Path data needs its own reader: arc flags are single digits that may be glued to the next number (a1 1 0 01.5.5). */
+function roundPath(d, p) {
+  return d.replace(/([MLHVCSQTAZ])([^MLHVCSQTAZ]*)/gi, (_, c, args) => {
+    if (c.toLowerCase() !== 'a') return c + roundList(args, p);
+    const out = []; let i = 0;
+    while (i < args.length) {
+      const sep = args.slice(i).match(/^[\s,]+/); if (sep) { i += sep[0].length; continue; }
+      const k = out.length % 7; const m = args.slice(i).match(k === 3 || k === 4 ? /^[01]/ : /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i);
+      if (!m) return c + args; // not valid arc data: leave it alone
+      out.push(k === 3 || k === 4 ? m[0] : roundTo(m[0], p)); i += m[0].length;
+    }
+    return c + out.join(' ');
+  }).trim();
+}
 function optimizeSvg(s, o) {
   const { d, root } = parseSvg(s);
   const walk = (n) => {
@@ -61,7 +83,7 @@ function optimizeSvg(s, o) {
       if (o.meta && c.namespaceURI !== 'http://www.w3.org/2000/svg') { c.remove(); continue; }
       for (const a of [...c.attributes]) {
         if (o.meta && (a.prefix && !['xlink', 'xml'].includes(a.prefix) || /^(sketch|inkscape|sodipodi|data-name|serif|figma)/i.test(a.name))) { c.removeAttribute(a.name); continue; }
-        if (o.precision >= 0 && /^(d|points|x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|width|height|transform|viewBox|offset|stroke-width)$/.test(a.name)) c.setAttribute(a.name, a.value.replace(/-?\d*\.\d+(e-?\d+)?/gi, (m) => String(+(+m).toFixed(o.precision))).replace(/\s+/g, ' ').trim());
+        if (o.precision >= 0 && /^(d|points|x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|width|height|transform|viewBox|offset|stroke-width)$/.test(a.name)) c.setAttribute(a.name, a.name === 'd' ? roundPath(a.value, +o.precision) : roundList(a.value, +o.precision));
       }
       if (o.empty && ['g', 'defs'].includes(c.localName) && !c.childNodes.length && !c.attributes.length) { c.remove(); continue; }
       walk(c);
@@ -72,7 +94,7 @@ function optimizeSvg(s, o) {
   if (o.meta) for (const n of [...d.childNodes]) if (n !== root) n.remove();
   let out = new XMLSerializer().serializeToString(root);
   if (!/xlink:/.test(out)) out = out.replace(/\s+xmlns:xlink="[^"]*"/, '');
-  if (o.minify) out = out.replace(/>\s+</g, '><').replace(/\s{2,}/g, ' ').replace(/\s*\/>/g, '/>');
+  if (o.minify) out = (/<(text|style)[\s>]/.test(out) ? out : out.replace(/>\s+</g, '><').replace(/\s{2,}/g, ' ')).replace(/\s*\/>/g, '/>');
   return out;
 }
 
@@ -157,7 +179,7 @@ export const defs = {
     const stops = o.stops.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const m = l.match(/^(.*?)(?:\s+(-?[\d.]+%?))?$/); const c = parseColor(m[1].trim()); if (!c) throw new Error(`“${m[1]}” is not a color.`); return `${m[1].trim()}${m[2] ? ` ${m[2].endsWith('%') ? m[2] : `${m[2]}%`}` : ''}`; });
     if (stops.length < 2) throw new Error('Add at least two colors.');
     const fn = `${o.repeat ? 'repeating-' : ''}${o.type}-gradient`; const head = o.type === 'linear' ? `${o.angle}deg` : o.type === 'radial' ? `${o.shape} at ${o.pos}` : `from ${o.angle}deg at ${o.pos}`;
-    const g = `${fn}(${head}, ${stops.join(', ')})`; const fallback = toHex(...parseColor(stops[0].split(' ')[0]));
+    const g = `${fn}(${head}, ${stops.join(', ')})`; const fallback = toHex(...parseColor(stops[0].replace(/\s+-?[\d.]+%$/, '')).slice(0, 3));
     return { custom: stage(h('div', { style: { width: '100%', height: 280, borderRadius: 14, background: g } }), 'transparent'), ...cssOut(`.gradient {\n  background: ${fallback};\n  background: ${g};\n}`) };
   }),
   'css-shadow': none([rng('x', 'Offset X', -60, 60, 0, 'px'), rng('y', 'Offset Y', -60, 60, 12, 'px'), rng('blur', 'Blur', 0, 120, 32, 'px'), rng('spread', 'Spread', -40, 40, -6, 'px'), col('color', 'Shadow color', '#0f172a'), rng('op', 'Opacity', 0, 100, 18, '%'),
@@ -227,7 +249,7 @@ export const defs = {
     return { custom: stage(h('div', { style: { width: '100%', height: 280, borderRadius: 14, ...reactStyle(css) } }), 'transparent'), ...cssOut(cssBlock('.grain', css), { note: `Inline SVG, ${fmtBytes(url.length)}. No image files needed.` }) };
   }),
   'mesh-gradient-generator': none([{ k: 'colors', type: 'text', label: 'Colors (comma separated)', def: '#ff7a00, #ff2d95, #6b3cff, #00c2ff, #ffd400', wide: true }, col('base', 'Base color', '#fff4e6'), rng('soft', 'Softness', 30, 100, 65, '%'), rng('n', 'Blobs', 2, 8, 5)], (o, x) => {
-    const R = rand(x.seed * 31 + 11); const cs = o.colors.split(/[,;\s]+/).filter(Boolean).map((c) => { if (!parseColor(c)) throw new Error(`“${c}” is not a color.`); return c; });
+    const R = rand(x.seed * 31 + 11); const cs = (o.colors.match(/[a-z]+\([^)]*\)|[^,;\s]+/gi) ?? []).map((c) => { if (!parseColor(c)) throw new Error(`“${c}” is not a color.`); return c; }); if (!cs.length) throw new Error('Add at least one color.');
     const layers = Array.from({ length: +o.n }, (_, i) => `radial-gradient(at ${Math.round(R() * 100)}% ${Math.round(R() * 100)}%, ${cs[i % cs.length]} 0px, transparent ${o.soft}%)`);
     const css = { 'background-color': o.base, 'background-image': layers.join(',\n    ') };
     return { custom: stage(h('div', { style: { width: '100%', height: 320, borderRadius: 14, backgroundColor: o.base, backgroundImage: layers.join(', ') } }), 'transparent'), ...cssOut(cssBlock('.mesh', css)) };

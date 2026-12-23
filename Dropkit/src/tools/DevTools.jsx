@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { CopyBtn, DropZone } from '../components/ui.jsx';
 import { takePending } from '../lib/handoff.js';
+import { bigNumberNote, friendlyError, parseJSON } from '../lib/util.js';
+import { compareLines } from '../lib/diff.js';
 
 function usePendingText(def = '', readFiles = true) {
   const [v, setV] = useState(def);
@@ -15,18 +17,19 @@ function usePendingText(def = '', readFiles = true) {
   return [v, setV];
 }
 
-function InOut({ input, setInput, output, error, inLabel = 'Input', outLabel = 'Output', placeholder, extra }) {
+function InOut({ input, setInput, output, error, note, inLabel = 'Input', outLabel = 'Output', placeholder, extra }) {
   return (
     <div className="stack">
       {extra}
       <div className="grid2">
         <div className="panel">
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}><span className="label" style={{ margin: 0 }}>{inLabel}</span><button className="btn btn-sm btn-secondary" onClick={() => setInput('')}>Clear</button></div>
-          <textarea className="field" style={{ minHeight: 320 }} value={input} placeholder={placeholder} onChange={(e) => setInput(e.target.value)} spellCheck={false} />
+          <textarea className="field" aria-label={inLabel} style={{ minHeight: 320 }} value={input} placeholder={placeholder} onChange={(e) => setInput(e.target.value)} spellCheck={false} />
         </div>
         <div className="panel">
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}><span className="label" style={{ margin: 0 }}>{outLabel}</span><CopyBtn text={error ? '' : output} small /></div>
-          {error ? <div className="err">{error}</div> : <textarea className="field" style={{ minHeight: 320 }} readOnly value={output} />}
+          {error ? <div className="err" role="alert">{error}</div> : <textarea className="field" aria-label={outLabel} style={{ minHeight: 320 }} readOnly value={output} />}
+          {!error && note && <p className="muted" style={{ marginTop: 8 }}>{note}</p>}
         </div>
       </div>
     </div>
@@ -40,21 +43,16 @@ export function JsonFormatter() {
   const res = useMemo(() => {
     if (!input.trim()) return { out: '' };
     try {
-      let v = JSON.parse(input);
+      let v = parseJSON(input);
       if (sort) {
         const s = (x) => (Array.isArray(x) ? x.map(s) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, s(x[k])])) : x);
         v = s(v);
       }
-      return { out: JSON.stringify(v, null, indent === 'min' ? 0 : indent === 'tab' ? '\t' : +indent) };
-    } catch (e) {
-      const m = e.message.match(/position (\d+)/);
-      let where = '';
-      if (m) { const pre = input.slice(0, +m[1]).split('\n'); where = ` (line ${pre.length}, column ${pre.at(-1).length + 1})`; }
-      return { err: `Invalid JSON: ${e.message}${where}` };
-    }
+      return { note: bigNumberNote(input), out: JSON.stringify(v, null, indent === 'min' ? 0 : indent === 'tab' ? '\t' : +indent) };
+    } catch (e) { return { err: friendlyError(e) }; }
   }, [input, indent, sort]);
   return (
-    <InOut input={input} setInput={setInput} output={res.out} error={res.err} inLabel="JSON" outLabel={res.err ? 'Error' : 'Formatted ✓ valid'}
+    <InOut input={input} setInput={setInput} output={res.out} error={res.err} note={res.note} inLabel="JSON" outLabel={res.err ? 'Error' : 'Formatted ✓ valid'}
       extra={
         <div className="row">
           <div className="tabs" style={{ width: 320 }}>{[['2', '2 spaces'], ['4', '4 spaces'], ['tab', 'Tab'], ['min', 'Minify']].map(([k, l]) => <button key={k} className={indent === k ? 'on' : ''} onClick={() => setIndent(k)}>{l}</button>)}</div>
@@ -103,7 +101,7 @@ export function UuidGenerator() {
 }
 
 const b64enc = (s) => { const b = new TextEncoder().encode(s); let bin = ''; b.forEach((x) => (bin += String.fromCharCode(x))); return btoa(bin); };
-const b64dec = (s) => { const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '')); return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))); };
+const b64dec = (s) => { const bin = atob(s.replace(/^data:[^,]*,/, '').replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '')); return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))); };
 
 export function Base64Encode() {
   const [input, setInput] = usePendingText('Hello, Dropkit by Krudex!');
@@ -175,7 +173,7 @@ export function Timestamp() {
       </div>
       <div className="panel">
         <span className="label">Timestamp (seconds, ms or µs) or any date string</span>
-        <input className="field mono" value={input} onChange={(e) => setInput(e.target.value)} />
+        <input className="field mono" aria-label="Timestamp or date" value={input} onChange={(e) => setInput(e.target.value)} />
       </div>
       {parsed === 'err' && <div className="err">Couldn’t parse that as a timestamp or date.</div>}
       {parsed instanceof Date && (
@@ -202,8 +200,8 @@ export function RegexTester() {
     try {
       const re = new RegExp(pattern, flags.includes('g') ? flags : flags + 'g');
       const matches = [...text.matchAll(re)].slice(0, 1000);
-      return { re, matches };
-    } catch (e) { return { err: e.message }; }
+      return { re: new RegExp(pattern, flags), matches: flags.includes('g') ? matches : matches.slice(0, 1) };
+    } catch (e) { return { err: friendlyError(e) }; }
   }, [pattern, flags, text]);
   const highlighted = useMemo(() => {
     if (!res.matches?.length) return [text];
@@ -222,14 +220,14 @@ export function RegexTester() {
         <span className="label">Pattern</span>
         <div className="row" style={{ flexWrap: 'nowrap' }}>
           <span className="mono muted">/</span>
-          <input className="field mono" value={pattern} onChange={(e) => setPattern(e.target.value)} />
+          <input className="field mono" aria-label="Pattern" value={pattern} onChange={(e) => setPattern(e.target.value)} />
           <span className="mono muted">/</span>
           <input className="field mono" style={{ width: 80 }} value={flags} onChange={(e) => setFlags(e.target.value.replace(/[^gimsuyd]/g, ''))} aria-label="Flags" />
         </div>
         {res.err && <div className="err" style={{ marginTop: 10 }}>{res.err}</div>}
       </div>
       <div className="grid2">
-        <div className="panel"><span className="label">Test string</span><textarea className="field" style={{ minHeight: 220 }} value={text} onChange={(e) => setText(e.target.value)} /></div>
+        <div className="panel"><span className="label">Test string</span><textarea className="field" aria-label="Test string" style={{ minHeight: 220 }} value={text} onChange={(e) => setText(e.target.value)} /></div>
         <div className="panel"><span className="label">{res.matches?.length ?? 0} matches</span><div className="field mono" style={{ minHeight: 220, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 12.5 }}>{highlighted}</div></div>
       </div>
       {res.matches?.length > 0 && (
@@ -238,27 +236,11 @@ export function RegexTester() {
         </div>
       )}
       <div className="panel"><span className="label">Replace with (use $1, $&lt;name&gt;)</span>
-        <input className="field mono" value={replace} onChange={(e) => setReplace(e.target.value)} />
-        {res.re && <textarea className="field" style={{ marginTop: 10, minHeight: 90 }} readOnly value={text.replace(res.re, replace)} />}
+        <input className="field mono" aria-label="Replace with" value={replace} onChange={(e) => setReplace(e.target.value)} />
+        {res.re && <textarea className="field" aria-label="Replaced text" style={{ marginTop: 10, minHeight: 90 }} readOnly value={text.replace(res.re, replace)} />}
       </div>
     </div>
   );
-}
-
-function lcsDiff(a, b) {
-  const n = a.length, m = b.length;
-  if (n * m > 4e6) return null;
-  const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-  const out = []; let i = 0, j = 0;
-  while (i < n && j < m) {
-    if (a[i] === b[j]) { out.push([' ', a[i]]); i++; j++; }
-    else if (dp[i + 1][j] >= dp[i][j + 1]) out.push(['-', a[i++]]);
-    else out.push(['+', b[j++]]);
-  }
-  while (i < n) out.push(['-', a[i++]]);
-  while (j < m) out.push(['+', b[j++]]);
-  return out;
 }
 
 export function DiffChecker() {
@@ -266,19 +248,18 @@ export function DiffChecker() {
   const [b, setB] = useState('The quick red fox\njumps over\nthe lazy dog!\nThe end.');
   const [ignoreWs, setIgnoreWs] = useState(false);
   const diff = useMemo(() => {
-    const norm = (s) => s.split('\n').map((l) => (ignoreWs ? l.trim().replace(/\s+/g, ' ') : l));
-    return lcsDiff(norm(a), norm(b));
+    try { return compareLines(a, b, { ignoreWs }); } catch { return null; }
   }, [a, b, ignoreWs]);
   const adds = diff?.filter((d) => d[0] === '+').length ?? 0, dels = diff?.filter((d) => d[0] === '-').length ?? 0;
   return (
     <div className="stack">
       <div className="grid2">
-        <div className="panel"><span className="label">Original</span><textarea className="field" value={a} onChange={(e) => setA(e.target.value)} spellCheck={false} /></div>
-        <div className="panel"><span className="label">Changed</span><textarea className="field" value={b} onChange={(e) => setB(e.target.value)} spellCheck={false} /></div>
+        <div className="panel"><span className="label">Original</span><textarea className="field" aria-label="Original" value={a} onChange={(e) => setA(e.target.value)} spellCheck={false} /></div>
+        <div className="panel"><span className="label">Changed</span><textarea className="field" aria-label="Changed" value={b} onChange={(e) => setB(e.target.value)} spellCheck={false} /></div>
       </div>
       <div className="row"><span className="ok">+{adds} added</span><span className="err">−{dels} removed</span><label className="check"><input type="checkbox" checked={ignoreWs} onChange={(e) => setIgnoreWs(e.target.checked)} />Ignore whitespace</label></div>
       <div className="panel" style={{ padding: 8 }}>
-        {!diff ? <div className="err">These texts are too large to diff in the browser.</div>
+        {!diff ? <div className="err">These texts are too long and too different to compare in the browser.</div>
           : diff.map(([t, l], i) => <div key={i} className={`diff-line ${t === '+' ? 'add' : t === '-' ? 'del' : ''}`}>{t} {l}</div>)}
       </div>
     </div>
@@ -313,10 +294,10 @@ export function HashGenerator() {
       {file ? (
         <div className="file-row"><span className="name">{file.name}</span><button className="btn btn-sm btn-secondary" onClick={() => setFile(null)}>Use text instead</button></div>
       ) : (
-        <div className="panel"><span className="label">Text</span><textarea className="field" style={{ minHeight: 120 }} value={text} onChange={(e) => setText(e.target.value)} /></div>
+        <div className="panel"><span className="label">Text</span><textarea className="field" aria-label="Text" style={{ minHeight: 120 }} value={text} onChange={(e) => setText(e.target.value)} /></div>
       )}
       {!file && <DropZone onFiles={(f) => setFile(f[0])} hint="Or hash a file" />}
-      <div className="panel"><span className="label">HMAC secret key (optional)</span><input className="field mono" value={key} onChange={(e) => setKey(e.target.value)} /></div>
+      <div className="panel"><span className="label">HMAC secret key (optional)</span><input className="field mono" aria-label="HMAC secret key" value={key} onChange={(e) => setKey(e.target.value)} /></div>
       <div className="panel"><ul className="out-list">{Object.entries(hashes).map(([k, v]) => <li key={k}><b style={{ minWidth: 120, fontFamily: 'var(--font-sans)' }}>{k}</b><span>{v}</span><CopyBtn text={v} label="" small /></li>)}</ul></div>
     </div>
   );

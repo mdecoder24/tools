@@ -203,13 +203,13 @@ export function ScreenRecorder() {
         {r.state === 'idle' && count === 0 && <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
           <label className="check"><input type="checkbox" checked={sys} onChange={(e) => setSys(e.target.checked)} />Tab / system audio</label>
           <label className="check"><input type="checkbox" checked={mic} onChange={(e) => setMic(e.target.checked)} />Microphone</label>
-          {fmts.length > 1 && <select className="field" style={{ width: 160 }} value={fmt} onChange={(e) => setFmt(e.target.value)}>{fmts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
+          {fmts.length > 1 && <select className="field" aria-label="Format" style={{ width: 160 }} value={fmt} onChange={(e) => setFmt(e.target.value)}>{fmts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
         </div>}
         <video ref={live} muted playsInline style={{ width: '100%', maxHeight: 300, borderRadius: 10, background: '#000', display: r.state === 'idle' ? 'none' : 'block' }} />
         <p className="muted" style={{ fontSize: 12 }}>Choose a tab, window or the whole screen in the browser’s picker. System audio is available when sharing a tab (and the full screen on Windows / ChromeOS). The recording stays on this device.</p>
       </div>
       {err && <div className="err">{err}</div>}
-      {r.blob && <Result blob={r.blob} name={`screen-recording-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${extFor(r.blob.type)}`} />}
+      {r.blob && <Result blob={r.blob} name={`screen-recording-${new Date().toLocaleString('sv').replace(/[: ]/g, '-')}.${extFor(r.blob.type)}`} />}
     </div>
   );
 }
@@ -247,16 +247,16 @@ export function WebcamRecorder() {
         {!cam.stream ? <div className="row" style={{ justifyContent: 'center' }}><button className="btn btn-lg btn-primary" onClick={async () => { await cam.open(); refresh(); }}><Camera size={16} />Turn on camera</button></div>
           : <Controls r={r} onStart={() => { const pm = pickMime(fmt); const s = cam.stream.clone(); r.start(s, pm.mime, { videoBitsPerSecond: 5e6 }); }} startLabel="Record" startIcon={<Video size={16} />} />}
         {r.state === 'idle' && <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
-          {cams.length > 1 && <select className="field" style={{ width: 200 }} value={device} onChange={(e) => { setDevice(e.target.value); setTimeout(cam.open, 0); }}><option value="">Default camera</option>{cams.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>)}</select>}
-          <select className="field" style={{ width: 120 }} value={res} onChange={(e) => { setRes(e.target.value); if (cam.stream) setTimeout(cam.open, 0); }}>{[['480', '480p'], ['720', '720p'], ['1080', '1080p'], ['2160', '4K']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          {cams.length > 1 && <select className="field" aria-label="Camera" style={{ width: 200 }} value={device} onChange={(e) => { setDevice(e.target.value); setTimeout(cam.open, 0); }}><option value="">Default camera</option>{cams.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>)}</select>}
+          <select className="field" aria-label="Resolution" style={{ width: 120 }} value={res} onChange={(e) => { setRes(e.target.value); if (cam.stream) setTimeout(cam.open, 0); }}>{[['480', '480p'], ['720', '720p'], ['1080', '1080p'], ['2160', '4K']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           <label className="check"><input type="checkbox" checked={mic} onChange={(e) => { setMic(e.target.checked); if (cam.stream) setTimeout(cam.open, 0); }} />Microphone</label>
           <label className="check"><input type="checkbox" checked={mirror} onChange={(e) => setMirror(e.target.checked)} />Mirror preview</label>
-          {fmts.length > 1 && <select className="field" style={{ width: 160 }} value={fmt} onChange={(e) => setFmt(e.target.value)}>{fmts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
+          {fmts.length > 1 && <select className="field" aria-label="Format" style={{ width: 160 }} value={fmt} onChange={(e) => setFmt(e.target.value)}>{fmts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
           {cam.stream && <button className="btn btn-secondary" onClick={cam.close}>Turn off camera</button>}
         </div>}
       </div>
       {cam.err && <div className="err">{cam.err}</div>}
-      {r.blob && <Result blob={r.blob} name={`webcam-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${extFor(r.blob.type)}`} />}
+      {r.blob && <Result blob={r.blob} name={`webcam-${new Date().toLocaleString('sv').replace(/[: ]/g, '-')}.${extFor(r.blob.type)}`} />}
     </div>
   );
 }
@@ -290,13 +290,13 @@ export function VoiceRecorder() {
         <div style={{ height: 12, background: 'rgba(127,127,127,.2)', borderRadius: 6, overflow: 'hidden', maxWidth: 420, width: '100%', margin: '0 auto' }}><div style={{ height: '100%', width: `${Math.max(0, Math.min(100, ((db + 60) / 60) * 100))}%`, background: db > -3 ? '#e5484d' : db > -12 ? '#f0a020' : '#2fbf71', transition: 'width .05s' }} /></div>
         <Controls r={r} onStart={start} startLabel="Start recording" startIcon={<Mic size={16} />} />
         {r.state === 'idle' && <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
-          {mics.length > 1 && <select className="field" style={{ width: 220 }} value={device} onChange={(e) => setDevice(e.target.value)}><option value="">Default microphone</option>{mics.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>)}</select>}
+          {mics.length > 1 && <select className="field" aria-label="Microphone" style={{ width: 220 }} value={device} onChange={(e) => setDevice(e.target.value)}><option value="">Default microphone</option>{mics.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>)}</select>}
           <label className="check"><input type="checkbox" checked={ns} onChange={(e) => setNs(e.target.checked)} />Noise suppression & echo cancellation</label>
         </div>}
         <p className="muted" style={{ fontSize: 12 }}>Recording happens in this browser; nothing is uploaded.</p>
       </div>
       {err && <div className="err">{err}</div>}
-      {r.blob && <Result kind="audio" blob={r.blob} name={`voice-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${extFor(r.blob.type)}`} extra={wav ? <button className="btn btn-lg btn-secondary" onClick={() => downloadBlob(wav, 'voice-recording.wav')}><Download size={16} />WAV · {fmtBytes(wav.size)}</button> : <button className="btn btn-lg btn-secondary" disabled={conv} onClick={toWav}>{conv ? 'Converting…' : 'Convert to WAV'}</button>} />}
+      {r.blob && <Result kind="audio" blob={r.blob} name={`voice-${new Date().toLocaleString('sv').replace(/[: ]/g, '-')}.${extFor(r.blob.type)}`} extra={wav ? <button className="btn btn-lg btn-secondary" onClick={() => downloadBlob(wav, 'voice-recording.wav')}><Download size={16} />WAV · {fmtBytes(wav.size)}</button> : <button className="btn btn-lg btn-secondary" disabled={conv} onClick={toWav}>{conv ? 'Converting…' : 'Convert to WAV'}</button>} />}
     </div>
   );
 }

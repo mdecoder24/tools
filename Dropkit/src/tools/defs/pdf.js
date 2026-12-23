@@ -1,6 +1,6 @@
 // PdfOps-engine definitions. def = { files: 1 | 2 | 'many', params, run(files, p) => result, live, button }.
 import { PDFDocument, StandardFonts, rgb, degrees, PDFName, PDFDict, PDFArray, PDFRawStream, PDFRef, PDFString, PDFHexString } from 'pdf-lib';
-import { baseName, fmtBytes, toBlob, escHtml } from '../../lib/util.js';
+import { baseName, fmtBytes, toBlob, escHtml, localISO } from '../../lib/util.js';
 import { hex2rgb } from '../../lib/imgfx.js';
 
 const pdfx = () => import('../../lib/pdfx.js');
@@ -449,7 +449,7 @@ export const defs = {
         if (p.line) { const [VW, VH] = visSize(pg); for (const Y of [VH - p.margin - p.size * 0.8 - 5, +p.margin + p.size + 4]) { const a = toPage(pg, p.margin, Y), b = toPage(pg, VW - p.margin, Y); pg.drawLine({ start: { x: a.x, y: a.y }, end: { x: b.x, y: b.y }, thickness: 0.5, color: rgb(0.75, 0.75, 0.78) }); } } });
       return out(doc, fname(f, '-header-footer'), f);
     } },
-  'pdf-add-date': { params: [{ k: 'date', type: 'date', label: 'Date', def: new Date().toISOString().slice(0, 10) }, { k: 'fmt', type: 'select', label: 'Format', options: DATE_FMT, dropdown: true }, { k: 'prefix', type: 'text', label: 'Prefix', def: 'Date: ' }, posOpt('tr'),
+  'pdf-add-date': { params: [{ k: 'date', type: 'date', label: 'Date', def: localISO() }, { k: 'fmt', type: 'select', label: 'Format', options: DATE_FMT, dropdown: true }, { k: 'prefix', type: 'text', label: 'Prefix', def: 'Date: ' }, posOpt('tr'),
       { k: 'size', type: 'range', label: 'Font size', min: 6, max: 36, def: 11 }, fontOpt, { k: 'color', type: 'color', label: 'Color', def: '#222222' }, { k: 'margin', type: 'range', label: 'Distance from edge', min: 10, max: 80, def: 28, suffix: 'pt' }, { k: 'first', type: 'check', label: 'First page only' }], button: 'Stamp date',
     run: async ([f], p) => {
       const doc = await load(f); const font = await doc.embedFont(StandardFonts[p.font]); const d = p.date ? new Date(`${p.date}T${new Date().toTimeString().slice(0, 8)}`) : new Date(); const text = `${p.prefix ?? ''}${fmtDate(d, p.fmt)}`;

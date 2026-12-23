@@ -1,13 +1,22 @@
 // Calc-engine definitions: form fields → computed results.
-import { fmtNum, pct, parseNumbers, stats, parseDuration, fmtDuration } from '../../lib/util.js';
+import { fmtNum, pct, parseNumbers, stats, parseDuration, fmtDuration, localISO } from '../../lib/util.js';
 
 const n = (v) => (v === '' || v == null ? NaN : +v);
 const cur = { k: 'cur', type: 'select', label: 'Currency', options: ['USD', 'EUR', 'GBP', 'INR', 'JPY', 'CAD', 'AUD', 'CHF', 'CNY', 'BRL', 'MXN', 'ZAR', 'SGD', 'AED'], dropdown: true };
-const M = (v, c = 'USD') => (Number.isFinite(v) ? v.toLocaleString(undefined, { style: 'currency', currency: c, maximumFractionDigits: c === 'JPY' ? 0 : 2 }) : '—');
+const M = (v, c = 'USD') => (Number.isFinite(v) ? v.toLocaleString(c === 'INR' ? 'en-IN' : undefined, { style: 'currency', currency: c, maximumFractionDigits: c === 'JPY' ? 0 : 2 }) : '—');
 const need = (...v) => { if (v.some((x) => !Number.isFinite(x))) throw new Error('Fill in all the numbers.'); };
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localISO();
+/** Stops runaway loops: a stray extra zero in a "years" box used to lock up the page. */
+const upTo = (v, max, what) => { if (v > max) throw new Error(`Use ${max.toLocaleString()} ${what} or fewer.`); return v; };
+const above0 = (v, what) => { if (!(v > 0)) throw new Error(`${what} must be more than 0.`); return v; };
+const pc = (v, d = 4) => (Number.isFinite(v) ? `${fmtNum(v, d)}%` : '—');
 const D = (s) => { const d = new Date(s + (s.length === 10 ? 'T00:00:00' : '')); if (isNaN(d)) throw new Error('Enter a valid date.'); return d; };
 const dayMs = 864e5;
+/** Adds calendar months, keeping to the end of short months (31 Jan + 1 month = 28/29 Feb). */
+const addMonths = (d, k) => { const r = new Date(d.getFullYear(), d.getMonth() + k, 1); r.setDate(Math.min(d.getDate(), new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate())); return r; };
+/** Whole years, months and days between two dates, earliest first. */
+const ymd = (a, b) => { if (a > b) [a, b] = [b, a]; let m = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth(); if (addMonths(a, m) > b) m--; return [Math.floor(m / 12), m % 12, Math.round((b - addMonths(a, m)) / dayMs)]; };
+const daysBetween = (a, b) => Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / dayMs);
 
 /* ---------- unit converters ---------- */
 const UNITS = {
@@ -30,6 +39,8 @@ const TEMP = { '°C': [(v) => v, (v) => v], '°F': [(v) => (v - 32) * 5 / 9, (v)
 
 /* ---------- loans ---------- */
 function amortize(P, annual, months, extra = 0) {
+  above0(P, 'The loan amount'); above0(months, 'The term'); upTo(months, 1200, 'months');
+  if (annual < 0 || extra < 0) throw new Error('Interest and extra payments can’t be negative.');
   const r = annual / 100 / 12;
   const pay = r ? (P * r) / (1 - (1 + r) ** -months) : P / months;
   let bal = P, totalInt = 0; const rows = []; let m = 0;
@@ -52,6 +63,15 @@ export function numberToWords(big) {
   while (s > 0n) { const chunk = Number(s % 1000n); if (chunk) parts.unshift(`${words3(chunk)}${SCALES[i] ? ' ' + SCALES[i] : ''}`); s /= 1000n; i++; if (i >= SCALES.length && s > 0n) throw new Error('Number too large.'); }
   return (neg ? 'minus ' : '') + parts.join(', ').replace(/, (?=[^,]*$)/, parts.length > 1 && !/hundred/.test(parts.at(-1)) && parts.at(-1).split(' ').length <= 2 ? ' and ' : ', ');
 }
+/** Indian numbering: thousand, lakh (1,00,000), crore (1,00,00,000). */
+export function numberToWordsIN(big) {
+  let s = BigInt(big); if (s === 0n) return 'zero'; if (s < 0n) return `minus ${numberToWordsIN(-s)}`;
+  const parts = []; const crore = s / 10000000n; s %= 10000000n;
+  if (crore) parts.push(`${numberToWordsIN(crore)} crore`);
+  for (const [div, name] of [[100000n, ' lakh'], [1000n, ' thousand']]) { const q = Number(s / div); s %= div; if (q) parts.push(words3(q) + name); }
+  const rest = Number(s); if (rest) parts.push((parts.length && rest < 100 ? 'and ' : '') + words3(rest));
+  return parts.join(' ');
+}
 const ROMAN = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
 const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a; };
 const bgcd = (a, b) => { a = a < 0n ? -a : a; b = b < 0n ? -b : b; while (b) [a, b] = [b, a % b]; return a; };
@@ -68,7 +88,7 @@ const isoWeek = (d) => { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth
 const TZS = ['UTC', 'America/Los_Angeles', 'America/Denver', 'America/Chicago', 'America/New_York', 'America/Sao_Paulo', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Europe/Istanbul', 'Africa/Lagos', 'Africa/Johannesburg', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Bangkok', 'Asia/Singapore', 'Asia/Shanghai', 'Asia/Tokyo', 'Australia/Sydney', 'Pacific/Auckland'];
 const tzOffset = (tz, d) => { const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(d).reduce((a, x) => ((a[x.type] = x.value), a), {}); return (Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - (d - d.getMilliseconds())) / 60000; };
 const rel = (d) => { const s = (d - Date.now()) / 1000; const a = Math.abs(s); const [v, u] = a < 60 ? [s, 'second'] : a < 3600 ? [s / 60, 'minute'] : a < 86400 ? [s / 3600, 'hour'] : a < 86400 * 30 ? [s / 86400, 'day'] : a < 86400 * 365 ? [s / 86400 / 30.44, 'month'] : [s / 86400 / 365.25, 'year']; return new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(Math.round(v), u); };
-const workdays = (a, b, holidays = new Set()) => { let c = 0; const d = new Date(Math.min(a, b)), end = new Date(Math.max(a, b)); while (d <= end) { const w = d.getDay(); if (w && w !== 6 && !holidays.has(d.toISOString().slice(0, 10))) c++; d.setDate(d.getDate() + 1); } return c; };
+const workdays = (a, b, holidays = new Set()) => { let c = 0; const d = new Date(Math.min(a, b)), end = new Date(Math.max(a, b)); while (d <= end) { const w = d.getDay(); if (w && w !== 6 && !holidays.has(localISO(d))) c++; d.setDate(d.getDate() + 1); } return c; };
 
 export const defs = {
   'length-converter': converter('length', 'm', 'ft'), 'weight-converter': converter('weight', 'kg', 'lb'), 'speed-converter': converter('speed', 'km/h', 'mph'),
@@ -80,7 +100,7 @@ export const defs = {
   'compound-interest': {
     fields: [{ k: 'p', type: 'number', label: 'Starting amount', def: 10000 }, { k: 'pmt', type: 'number', label: 'Monthly contribution', def: 200 }, { k: 'r', type: 'number', label: 'Annual interest rate', def: 7, suffix: '%' },
       { k: 'y', type: 'number', label: 'Years', def: 20 }, { k: 'f', type: 'select', label: 'Compounding', options: [['12', 'Monthly'], ['4', 'Quarterly'], ['1', 'Yearly'], ['365', 'Daily']] }, cur],
-    calc: (o) => { const P = n(o.p), C = n(o.pmt) || 0, r = n(o.r) / 100, Y = n(o.y), f = +o.f; need(P, r, Y);
+    calc: (o) => { const P = n(o.p), C = n(o.pmt) || 0, r = n(o.r) / 100, Y = n(o.y), f = +o.f; need(P, r, Y); upTo(Y, 200, 'years');
       const rm = (1 + r / f) ** (f / 12) - 1; let bal = P, contrib = P; const rows = [];
       for (let m = 1; m <= Y * 12; m++) { bal = bal * (1 + rm) + C; contrib += C; if (m % 12 === 0) rows.push([m / 12, M(contrib, o.cur), M(bal - contrib, o.cur), M(bal, o.cur)]); }
       return { stats: [['Final balance', M(bal, o.cur)], ['Total contributed', M(contrib, o.cur)], ['Interest earned', M(bal - contrib, o.cur)], ['Growth', `${fmtNum(bal / contrib, 2)}×`]], table: { head: ['Year', 'Contributed', 'Interest', 'Balance'], rows } }; },
@@ -119,7 +139,7 @@ export const defs = {
   },
   'sip-calculator': {
     fields: [{ k: 'pmt', type: 'number', label: 'Monthly investment', def: 5000 }, { k: 'r', type: 'number', label: 'Expected return (p.a.)', def: 12, suffix: '%' }, { k: 'y', type: 'number', label: 'Years', def: 10 }, { k: 'step', type: 'number', label: 'Annual step-up', def: 0, suffix: '%' }, { ...cur, def: 'INR' }],
-    calc: (o) => { const r = n(o.r) / 100 / 12, Y = n(o.y); need(n(o.pmt), r, Y); let bal = 0, inv = 0, p = n(o.pmt); const rows = [];
+    calc: (o) => { const r = n(o.r) / 100 / 12, Y = n(o.y); need(n(o.pmt), r, Y); upTo(Y, 200, 'years'); let bal = 0, inv = 0, p = n(o.pmt); const rows = [];
       for (let m = 1; m <= Y * 12; m++) { bal = (bal + p) * (1 + r); inv += p; if (m % 12 === 0) { rows.push([m / 12, M(inv, o.cur), M(bal, o.cur)]); p *= 1 + (n(o.step) || 0) / 100; } }
       return { stats: [['Future value', M(bal, o.cur)], ['Invested', M(inv, o.cur)], ['Gains', M(bal - inv, o.cur)]], table: { head: ['Year', 'Invested', 'Value'], rows } }; },
   },
@@ -130,19 +150,19 @@ export const defs = {
   },
   'savings-goal': {
     fields: [{ k: 'goal', type: 'number', label: 'Target', def: 20000 }, { k: 'start', type: 'number', label: 'Saved so far', def: 2000 }, { k: 'pmt', type: 'number', label: 'Monthly saving', def: 500 }, { k: 'r', type: 'number', label: 'Annual interest', def: 4, suffix: '%' }, cur],
-    calc: (o) => { const g = n(o.goal), p = n(o.pmt), r = n(o.r) / 100 / 12; need(g, p); let b = n(o.start) || 0, m = 0; while (b < g && m < 1200) { b = b * (1 + r) + p; m++; }
+    calc: (o) => { const g = n(o.goal), p = n(o.pmt), r = (n(o.r) || 0) / 100 / 12; need(g, p); let b = n(o.start) || 0, m = 0; while (b < g && m < 1200) { b = b * (1 + r) + p; m++; }
       if (m >= 1200) throw new Error('At this rate the goal takes more than 100 years.'); const d = new Date(); d.setMonth(d.getMonth() + m);
       return { stats: [['Time to goal', `${Math.floor(m / 12)}y ${m % 12}m`], ['Reached around', d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })], ['Interest earned', M(b - (n(o.start) || 0) - p * m, o.cur)]] }; },
   },
   'percentage-calculator': {
     fields: [{ k: 'a', type: 'number', label: 'A', def: 15 }, { k: 'b', type: 'number', label: 'B', def: 240 }],
     calc: (o) => { const a = n(o.a), b = n(o.b); need(a, b);
-      return { rows: [[`${a}% of ${b}`, fmtNum((a / 100) * b, 6)], [`${a} is what % of ${b}`, `${fmtNum((a / b) * 100, 6)}%`], [`Change from ${a} to ${b}`, `${fmtNum(((b - a) / Math.abs(a)) * 100, 4)}%`],
-        [`${b} increased by ${a}%`, fmtNum(b * (1 + a / 100), 6)], [`${b} decreased by ${a}%`, fmtNum(b * (1 - a / 100), 6)], [`Difference between ${a} and ${b}`, `${fmtNum((Math.abs(a - b) / ((a + b) / 2)) * 100, 4)}%`], [`${a} is ${fmtNum((a / b) * 100, 4)}% of what`, `${b}`]] }; },
+      return { rows: [[`${a}% of ${b}`, fmtNum((a / 100) * b, 6)], [`${a} is what % of ${b}`, pc((a / b) * 100, 6)], [`Change from ${a} to ${b}`, pc(((b - a) / Math.abs(a)) * 100)],
+        [`${b} increased by ${a}%`, fmtNum(b * (1 + a / 100), 6)], [`${b} decreased by ${a}%`, fmtNum(b * (1 - a / 100), 6)], [`Difference between ${a} and ${b}`, pc((Math.abs(a - b) / (Math.abs(a + b) / 2)) * 100)], [`${a} is ${b}% of what`, fmtNum((a / b) * 100, 6)]] }; },
   },
   'percentage-change': {
     fields: [{ k: 'a', type: 'number', label: 'Old value', def: 80 }, { k: 'b', type: 'number', label: 'New value', def: 100 }],
-    calc: (o) => { const a = n(o.a), b = n(o.b); need(a, b); const c = ((b - a) / Math.abs(a)) * 100;
+    calc: (o) => { const a = n(o.a), b = n(o.b); need(a, b); if (!a) throw new Error('Percentage change from 0 isn’t defined. Use an old value other than 0.'); const c = ((b - a) / Math.abs(a)) * 100;
       return { big: [c >= 0 ? 'Increase' : 'Decrease', `${c >= 0 ? '+' : ''}${fmtNum(c, 4)}%`], rows: [['Absolute change', fmtNum(b - a, 6)], ['Ratio', `${fmtNum(b / a, 4)}×`], ['Percentage points (if %)', fmtNum(b - a, 4)]] }; },
   },
   'ratio-calculator': {
@@ -197,13 +217,13 @@ export const defs = {
   },
   'weighted-average': {
     fields: [{ k: 'v', type: 'textarea', label: 'Value weight (one pair per line)', def: '90 30\n75 20\n82 50', wide: true }],
-    calc: (o) => { const pairs = o.v.split('\n').map((l) => parseNumbers(l)).filter((p) => p.length >= 2); if (!pairs.length) throw new Error('Enter value and weight pairs.');
+    calc: (o) => { const pairs = o.v.split('\n').map((l) => parseNumbers(l.replace(/[,;](?=\s)/g, ' '))).filter((p) => p.length >= 2); if (!pairs.length) throw new Error('Enter value and weight pairs.');
       const W = pairs.reduce((a, [, w]) => a + w, 0); const avg = pairs.reduce((a, [v, w]) => a + v * w, 0) / W;
       return { big: ['Weighted average', fmtNum(avg, 6)], rows: [['Total weight', W], ['Plain average', fmtNum(pairs.reduce((a, [v]) => a + v, 0) / pairs.length, 6)]] }; },
   },
   'prime-checker': {
     fields: [{ k: 'x', type: 'number', label: 'Number', def: 360 }],
-    calc: (o) => { const x = Math.floor(n(o.x)); need(x); if (x > 9e15) throw new Error('Use numbers below 9 quadrillion.'); const f = []; let r = x; for (let p = 2; p * p <= r; p++) while (r % p === 0) { f.push(p); r /= p; } if (r > 1) f.push(r);
+    calc: (o) => { const x = Math.floor(n(o.x)); need(x); if (x > 9e15) throw new Error('Use numbers below 9 quadrillion.'); const f = []; let r = x; for (let p = 2; p * p <= r; p += p === 2 ? 1 : 2) while (r % p === 0) { f.push(p); r /= p; } if (r > 1) f.push(r);
       let nx = x + 1; while (!isPrime(nx)) nx++; let pv = x - 1; while (pv > 1 && !isPrime(pv)) pv--;
       const grouped = Object.entries(f.reduce((a, p) => ((a[p] = (a[p] || 0) + 1), a), {})).map(([p, e]) => (e > 1 ? `${p}^${e}` : p)).join(' × ');
       return { big: [`${x} is`, isPrime(x) ? 'prime ✓' : 'not prime'], rows: [['Prime factorization', x > 1 ? grouped : '—'], ['Next prime', nx], ['Previous prime', pv > 1 ? pv : '—'], ['Divisors count', x > 0 ? Object.values(f.reduce((a, p) => ((a[p] = (a[p] || 0) + 1), a), {})).reduce((a, e) => a * (e + 1), 1) : '—']] }; },
@@ -222,7 +242,7 @@ export const defs = {
   'exponent-calculator': {
     fields: [{ k: 'b', type: 'number', label: 'Base', def: 2 }, { k: 'e', type: 'number', label: 'Exponent / root', def: 10 }],
     calc: (o) => { const b = n(o.b), e = n(o.e); need(b, e); const big = Number.isInteger(b) && Number.isInteger(e) && e >= 0 && e <= 4000 ? (BigInt(b) ** BigInt(e)).toString() : null;
-      return { rows: [[`${b}^${e}`, big && big.length > 16 ? big : fmtNum(b ** e, 10)], [`${e}th root of ${b}`, fmtNum(b < 0 && e % 2 === 1 ? -((-b) ** (1 / e)) : b ** (1 / e), 10)], [`${b}^(-${e})`, (b ** -e).toPrecision(10)], [`√${b}`, fmtNum(Math.sqrt(b), 10)], [`∛${b}`, fmtNum(Math.cbrt(b), 10)]] }; },
+      return { rows: [[`${b}^${e}`, big && big.length > 16 ? big : fmtNum(b ** e, 10)], [`Root ${e} of ${b}`, fmtNum(b < 0 && Math.abs(e % 2) === 1 ? -((-b) ** (1 / e)) : b ** (1 / e), 10)], [`${b}^(${-e})`, b ** -e === 0 || !Number.isFinite(b ** -e) ? '—' : String(+(b ** -e).toPrecision(12))], [`√${b}`, fmtNum(Math.sqrt(b), 10)], [`∛${b}`, fmtNum(Math.cbrt(b), 10)]] }; },
   },
   'logarithm-calculator': {
     fields: [{ k: 'x', type: 'number', label: 'x', def: 1000 }, { k: 'b', type: 'number', label: 'Base', def: 10 }],
@@ -248,8 +268,8 @@ export const defs = {
   },
   'time-calculator': {
     fields: [{ k: 'a', label: 'Time A (h:mm:ss or 1h 30m)', def: '2:45:30' }, { k: 'op', type: 'select', label: 'Operation', options: [['+', 'Add'], ['-', 'Subtract']] }, { k: 'b', label: 'Time B', def: '1h 20m 45s' }],
-    calc: (o) => { const s = parseDuration(o.a) + (o.op === '+' ? 1 : -1) * parseDuration(o.b); const a = Math.abs(s);
-      return { big: ['Result', `${s < 0 ? '−' : ''}${Math.floor(a / 3600)}:${String(Math.floor((a % 3600) / 60)).padStart(2, '0')}:${String(Math.round(a % 60)).padStart(2, '0')}`], rows: [['Readable', fmtDuration(s)], ['Total seconds', s], ['Total minutes', fmtNum(s / 60, 4)], ['Total hours', fmtNum(s / 3600, 4)]] }; },
+    calc: (o) => { const s = parseDuration(o.a) + (o.op === '+' ? 1 : -1) * parseDuration(o.b); const a = Math.round(Math.abs(s));
+      return { big: ['Result', `${s < 0 ? '−' : ''}${Math.floor(a / 3600)}:${String(Math.floor((a % 3600) / 60)).padStart(2, '0')}:${String(Math.round(a % 60)).padStart(2, '0')}`], rows: [['Readable', fmtDuration(s)], ['Total seconds', +s.toFixed(3)], ['Total minutes', fmtNum(s / 60, 4)], ['Total hours', fmtNum(s / 3600, 4)]] }; },
   },
   'duration-calculator': {
     fields: [{ k: 'v', type: 'textarea', label: 'Durations to add (one per line, or a + b)', def: '1h 30m\n2:20:00\n45m\n90s', wide: true }],
@@ -258,21 +278,21 @@ export const defs = {
   },
   'date-difference': {
     fields: [{ k: 'a', type: 'date', label: 'Start date', def: today() }, { k: 'b', type: 'date', label: 'End date', def: `${new Date().getFullYear()}-12-31` }, { k: 'incl', type: 'check', label: 'Include end date' }],
-    calc: (o) => { const a = D(o.a), b = D(o.b); const days = Math.round((b - a) / dayMs) + (o.incl ? Math.sign(b - a || 1) : 0);
-      let y = b.getFullYear() - a.getFullYear(), m = b.getMonth() - a.getMonth(), d = b.getDate() - a.getDate(); if (d < 0) { m--; d += new Date(b.getFullYear(), b.getMonth(), 0).getDate(); } if (m < 0) { y--; m += 12; }
-      return { big: ['Difference', `${days.toLocaleString()} days`], rows: [['Years, months, days', `${y}y ${m}m ${d}d`], ['Weeks', `${Math.floor(Math.abs(days) / 7)} weeks ${Math.abs(days) % 7} days`], ['Business days (Mon-Fri)', workdays(a, b) - (o.incl ? 0 : (b.getDay() % 6 ? 1 : 0))], ['Hours', (days * 24).toLocaleString()], ['Months (approx.)', fmtNum(days / 30.4375, 2)]] }; },
+    calc: (o) => { const a = D(o.a), b = D(o.b); const days = daysBetween(a, b) + (o.incl ? Math.sign(b - a || 1) : 0); upTo(Math.abs(days), 4e6, 'days');
+      const last = a > b ? a : b; const [y, m, d] = ymd(a, o.incl ? new Date(b.getFullYear(), b.getMonth(), b.getDate() + Math.sign(b - a || 1)) : b);
+      return { big: ['Difference', `${days.toLocaleString()} day${Math.abs(days) === 1 ? '' : 's'}`], rows: [['Years, months, days', `${y}y ${m}m ${d}d`], ['Weeks', `${Math.floor(Math.abs(days) / 7)} weeks ${Math.abs(days) % 7} days`], ['Business days (Mon-Fri)', workdays(a, b) - (o.incl ? 0 : (last.getDay() % 6 ? 1 : 0))], ['Hours', (days * 24).toLocaleString()], ['Months (approx.)', fmtNum(days / 30.4375, 2)]] }; },
   },
   'working-days': {
     fields: [{ k: 'a', type: 'date', label: 'Start', def: today() }, { k: 'b', type: 'date', label: 'End', def: `${new Date().getFullYear()}-12-31` }, { k: 'h', type: 'textarea', label: 'Holidays to skip (YYYY-MM-DD, one per line)', def: `${new Date().getFullYear()}-12-25\n${new Date().getFullYear()}-12-26`, rows: 3, wide: true }],
-    calc: (o) => { const a = D(o.a), b = D(o.b); const hol = new Set(o.h.split(/\s+/).filter(Boolean)); const all = Math.abs(Math.round((b - a) / dayMs)) + 1; const wd = workdays(a, b, hol);
+    calc: (o) => { const a = D(o.a), b = D(o.b); const hol = new Set(o.h.split(/\s+/).filter(Boolean)); const all = upTo(Math.abs(daysBetween(a, b)) + 1, 4e6, 'days'); const wd = workdays(a, b, hol);
       return { big: ['Working days (both dates included)', wd], rows: [['Calendar days', all], ['Weekend days', all - workdays(a, b)], ['Holidays on weekdays', workdays(a, b) - wd]] }; },
   },
   'add-days': {
     fields: [{ k: 'a', type: 'date', label: 'Start date', def: today() }, { k: 'd', type: 'number', label: 'Add (negative to subtract)', def: 90 }, { k: 'unit', type: 'select', label: 'Unit', options: [['d', 'Days'], ['bd', 'Business days'], ['w', 'Weeks'], ['m', 'Months'], ['y', 'Years']] }],
-    calc: (o) => { const a = D(o.a), k = Math.trunc(n(o.d)); need(k); const r = new Date(a);
-      if (o.unit === 'd') r.setDate(r.getDate() + k); else if (o.unit === 'w') r.setDate(r.getDate() + 7 * k); else if (o.unit === 'm') r.setMonth(r.getMonth() + k); else if (o.unit === 'y') r.setFullYear(r.getFullYear() + k);
+    calc: (o) => { const a = D(o.a), k = Math.trunc(n(o.d)); need(k); upTo(Math.abs(k), 100000, 'steps'); let r = new Date(a);
+      if (o.unit === 'd') r.setDate(r.getDate() + k); else if (o.unit === 'w') r.setDate(r.getDate() + 7 * k); else if (o.unit === 'm') r = addMonths(a, k); else if (o.unit === 'y') r = addMonths(a, 12 * k);
       else { let left = Math.abs(k); while (left) { r.setDate(r.getDate() + Math.sign(k)); if (r.getDay() % 6) left--; } }
-      return { big: ['Result', r.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })], rows: [['ISO', r.toISOString().slice(0, 10)], ['ISO week', `W${isoWeek(r)[1]}`]] }; },
+      return { big: ['Result', r.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })], rows: [['ISO date', localISO(r)], ['ISO week', `${isoWeek(r)[0]}-W${String(isoWeek(r)[1]).padStart(2, '0')}`], ['Calendar days from start', daysBetween(a, r).toLocaleString()]] }; },
   },
   'week-number': {
     fields: [{ k: 'a', type: 'date', label: 'Date', def: today() }],
@@ -289,13 +309,14 @@ export const defs = {
   'relative-time': {
     fields: [{ k: 'a', type: 'datetime-local', label: 'Date and time', def: new Date(Date.now() - 3 * dayMs - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) }, { k: 'lang', label: 'Language', def: 'en' }],
     calc: (o) => { const d = new Date(o.a); if (isNaN(d)) throw new Error('Pick a date.'); const s = (d - Date.now()) / 1000;
-      const f = (u, div) => new Intl.RelativeTimeFormat(o.lang || 'en', { numeric: 'auto' }).format(Math.round(s / div), u);
+      let lang = o.lang?.trim() || 'en'; try { Intl.getCanonicalLocales(lang); } catch { throw new Error('Use a language code such as en, hi, fr or pt-BR.'); }
+      const f = (u, div) => new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(Math.round(s / div), u);
       return { big: ['Relative', rel(d)], rows: [['In seconds', f('second', 1)], ['In minutes', f('minute', 60)], ['In hours', f('hour', 3600)], ['In days', f('day', 86400)], ['In weeks', f('week', 604800)], ['In months', f('month', 2629800)], ['In years', f('year', 31557600)]] }; },
   },
   'timezone-converter': {
-    fields: [{ k: 'a', type: 'datetime-local', label: 'Date and time', def: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) }, { k: 'tz', type: 'select', label: 'In time zone', options: [Intl.DateTimeFormat().resolvedOptions().timeZone, ...TZS], dropdown: true },
+    fields: [{ k: 'a', type: 'datetime-local', label: 'Date and time', def: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) }, { k: 'tz', type: 'select', label: 'In time zone', options: [...new Set([Intl.DateTimeFormat().resolvedOptions().timeZone, ...TZS])], dropdown: true },
       { k: 'extra', label: 'Add zones (IANA names, comma-separated)', placeholder: 'Asia/Manila, America/Phoenix' }],
-    calc: (o) => { const [dp, tp] = o.a.split('T'); const [Y, Mo, Da] = dp.split('-').map(Number), [H, Mi] = (tp ?? '0:0').split(':').map(Number);
+    calc: (o) => { if (!/^\d{4,}-\d\d-\d\dT\d\d:\d\d/.test(o.a ?? '')) throw new Error('Pick a date and time.'); const [dp, tp] = o.a.split('T'); const [Y, Mo, Da] = dp.split('-').map(Number), [H, Mi] = (tp ?? '0:0').split(':').map(Number);
       let utc = Date.UTC(Y, Mo - 1, Da, H, Mi); utc -= tzOffset(o.tz, new Date(utc)) * 6e4; utc = Date.UTC(Y, Mo - 1, Da, H, Mi) - tzOffset(o.tz, new Date(utc)) * 6e4; const d = new Date(utc);
       const zones = [...new Set([o.tz, ...TZS, ...(o.extra ?? '').split(',').map((x) => x.trim()).filter(Boolean)])];
       return { table: { head: ['Time zone', 'Local time', 'UTC offset'], rows: zones.map((z) => { try { const off = tzOffset(z, d); return [z.replace(/_/g, ' '), d.toLocaleString(undefined, { timeZone: z, weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), `UTC${off >= 0 ? '+' : '−'}${String(Math.floor(Math.abs(off) / 60)).padStart(2, '0')}:${String(Math.abs(off) % 60).padStart(2, '0')}`]; } catch { return [z, 'Unknown zone', '']; } }) } }; },
@@ -303,9 +324,8 @@ export const defs = {
   'age-calculator': {
     fields: [{ k: 'b', type: 'date', label: 'Date of birth', def: '1990-06-15' }, { k: 'at', type: 'date', label: 'Age at', def: today() }],
     calc: (o) => { const b = D(o.b), t = D(o.at); if (b > t) throw new Error('Birth date is after the target date.');
-      let y = t.getFullYear() - b.getFullYear(), m = t.getMonth() - b.getMonth(), d = t.getDate() - b.getDate(); if (d < 0) { m--; d += new Date(t.getFullYear(), t.getMonth(), 0).getDate(); } if (m < 0) { y--; m += 12; }
-      const next = new Date(t.getFullYear(), b.getMonth(), b.getDate()); if (next <= t) next.setFullYear(next.getFullYear() + 1); const days = Math.round((t - b) / dayMs);
-      return { big: ['Age', `${y} years, ${m} months, ${d} days`], rows: [['Total days', days.toLocaleString()], ['Total weeks', Math.floor(days / 7).toLocaleString()], ['Total months', (y * 12 + m).toLocaleString()], ['Next birthday', `${next.toDateString()} (in ${Math.round((next - t) / dayMs)} days, turning ${y + 1})`], ['Born on a', b.toLocaleDateString(undefined, { weekday: 'long' })]] }; },
+      const [y, m, d] = ymd(b, t); const next = addMonths(b, 12 * (y + 1)); const days = daysBetween(b, t); const s = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+      return { big: ['Age', `${s(y, 'year')}, ${s(m, 'month')}, ${s(d, 'day')}`], rows: [['Total days', days.toLocaleString()], ['Total weeks', Math.floor(days / 7).toLocaleString()], ['Total months', (y * 12 + m).toLocaleString()], ['Next birthday', `${next.toDateString()} (in ${s(daysBetween(t, next), 'day')}, turning ${y + 1})`], ['Born on a', b.toLocaleDateString(undefined, { weekday: 'long' })]] }; },
   },
   'dpi-calculator': {
     fields: [{ k: 'w', type: 'number', label: 'Width (px)', def: 3000 }, { k: 'h', type: 'number', label: 'Height (px)', def: 2000 }, { k: 'dpi', type: 'number', label: 'Print DPI', def: 300 }],
@@ -313,15 +333,15 @@ export const defs = {
   },
   'resolution-calculator': {
     fields: [{ k: 'w', type: 'number', label: 'Width (px)', def: 2560 }, { k: 'h', type: 'number', label: 'Height (px)', def: 1440 }, { k: 'diag', type: 'number', label: 'Screen diagonal (inches)', def: 27 }],
-    calc: (o) => { const w = n(o.w), h = n(o.h), dg = n(o.diag); need(w, h); const g = gcd(w, h); const ppi = dg ? Math.hypot(w, h) / dg : NaN;
+    calc: (o) => { const w = n(o.w), h = n(o.h), dg = n(o.diag); need(w, h); const g = gcd(Math.round(w), Math.round(h)) || 1; const ppi = dg ? Math.hypot(w, h) / dg : NaN;
       return { rows: [['Aspect ratio', `${w / g}:${h / g}`], ['Megapixels', fmtNum((w * h) / 1e6, 2)], ['Total pixels', (w * h).toLocaleString()], ['Pixel density', Number.isFinite(ppi) ? `${fmtNum(ppi, 1)} PPI` : '—'], ['Dot pitch', Number.isFinite(ppi) ? `${fmtNum(25.4 / ppi, 3)} mm` : '—'], ['Physical size', Number.isFinite(ppi) ? `${fmtNum((w / ppi) * 2.54, 1)} × ${fmtNum((h / ppi) * 2.54, 1)} cm` : '—']] }; },
   },
   'number-base-converter': {
     fields: [{ k: 'v', label: 'Number', def: '255', mono: true }, { k: 'from', type: 'number', label: 'From base (2-36)', def: 10 }, { k: 'to', type: 'number', label: 'Also show base', def: 36 }],
-    calc: (o) => { const b = +o.from; if (!(b >= 2 && b <= 36)) throw new Error('Base must be 2-36.'); const s = o.v.trim().toLowerCase().replace(/^(0x|0b|0o)/, '').replace(/[_\s]/g, ''); const neg = s.startsWith('-');
+    calc: (o) => { const b = +o.from; if (!(b >= 2 && b <= 36 && Number.isInteger(b))) throw new Error('Base must be a whole number from 2 to 36.'); const raw = o.v.trim().toLowerCase().replace(/[_\s,]/g, ''); const pre = { 16: '0x', 2: '0b', 8: '0o' }[b]; const s = pre ? raw.replace(new RegExp(`^(-?)${pre}`), '$1') : raw; const neg = s.startsWith('-'); if (!s || s === '-') throw new Error('Enter a number.');
       const digits = '0123456789abcdefghijklmnopqrstuvwxyz'; let x = 0n; for (const c of neg ? s.slice(1) : s) { const d = digits.indexOf(c); if (d < 0 || d >= b) throw new Error(`“${c}” isn’t a valid base-${b} digit.`); x = x * BigInt(b) + BigInt(d); }
       const f = (base) => (neg ? '-' : '') + x.toString(base);
-      return { rows: [['Binary (2)', f(2)], ['Octal (8)', f(8)], ['Decimal (10)', f(10)], ['Hex (16)', f(16).toUpperCase()], ['Base 32', f(32)], ['Base 36', f(36)], o.to && +o.to >= 2 && +o.to <= 36 ? [`Base ${o.to}`, f(+o.to)] : null, ['Bits needed', x.toString(2).length]] }; },
+      return { rows: [['Binary (2)', f(2)], ['Octal (8)', f(8)], ['Decimal (10)', f(10)], ['Hex (16)', f(16).toUpperCase()], ['Base 32', f(32)], ['Base 36', f(36)], o.to >= 2 && o.to <= 36 && Number.isInteger(+o.to) ? [`Base ${o.to}`, f(+o.to)] : null, ['Bits needed', x.toString(2).length]] }; },
   },
   'roman-numerals': {
     fields: [{ k: 'v', label: 'Number or Roman numeral', def: '2026' }],
@@ -331,17 +351,18 @@ export const defs = {
       let x = 0, i = 0; for (const [v, c] of ROMAN) while (s.startsWith(c, i)) { x += v; i += c.length; } return { big: [`${s} =`, x] }; },
   },
   'number-to-words': {
-    fields: [{ k: 'v', label: 'Number', def: '1234567.89' }, { k: 'style', type: 'select', label: 'Decimals', options: [['point', 'point eight nine'], ['fraction', '89/100']] }],
+    fields: [{ k: 'v', label: 'Number', def: '1234567.89' }, { k: 'style', type: 'select', label: 'Decimals', options: [['point', 'point eight nine'], ['fraction', '89/100']] }, { k: 'sys', type: 'select', label: 'Numbering', options: [['intl', 'Million, billion'], ['in', 'Lakh, crore']] }],
     calc: (o) => { const s = o.v.trim().replace(/,/g, ''); if (!/^-?\d+(\.\d+)?$/.test(s)) throw new Error('Enter a number.'); const [i, d] = s.split('.');
-      let w = numberToWords(i); if (d) w += o.style === 'point' ? ` point ${[...d].map((c) => ONES[+c]).join(' ')}` : ` and ${d}/${10 ** d.length}`;
+      let w = (o.sys === 'in' ? numberToWordsIN : numberToWords)(i); if (/^-0+$/.test(i) && d) w = `minus ${w}`; if (d) w += o.style === 'point' ? ` point ${[...d].map((c) => ONES[+c]).join(' ')}` : ` and ${d}/${10 ** d.length}`;
       return { big: ['In words', w], rows: [['Title Case', w.replace(/\b\w/g, (c) => c.toUpperCase())], ['UPPERCASE', w.toUpperCase()]] }; },
   },
   'amount-in-words': {
     fields: [{ k: 'v', type: 'number', label: 'Amount', def: 1250.5 }, { k: 'cur', type: 'select', label: 'Currency', options: [['USD', 'Dollars / cents'], ['EUR', 'Euros / cents'], ['GBP', 'Pounds / pence'], ['INR', 'Rupees / paise'], ['generic', 'Generic']] }],
     calc: (o) => { const v = n(o.v); need(v); const [maj, min] = { USD: ['dollars', 'cents'], EUR: ['euros', 'cents'], GBP: ['pounds', 'pence'], INR: ['rupees', 'paise'], generic: ['units', 'hundredths'] }[o.cur];
-      const whole = Math.floor(Math.abs(v)), frac = Math.round((Math.abs(v) - whole) * 100);
-      const w = `${numberToWords(whole)} ${whole === 1 ? maj.replace(/s$/, '').replace('pence', 'penny') : maj}${frac ? ` and ${numberToWords(frac)} ${frac === 1 ? min.replace(/s$/, '').replace('pence', 'penny').replace('paise', 'paisa') : min}` : ''} only`;
-      return { big: ['Amount in words', w[0].toUpperCase() + w.slice(1)], rows: [['Cheque style', `${numberToWords(whole).replace(/\b\w/g, (c) => c.toUpperCase())} and ${String(frac).padStart(2, '0')}/100`]] }; },
+      if (Math.abs(v) > 9e13) throw new Error('Use amounts below 90 trillion.'); const hundredths = Math.round(+(Math.abs(v) * 100).toPrecision(15)), whole = Math.floor(hundredths / 100), frac = hundredths % 100;
+      const say = o.cur === 'INR' ? numberToWordsIN : numberToWords;
+      const w = `${v < 0 ? 'minus ' : ''}${say(whole)} ${whole === 1 ? maj.replace(/s$/, '').replace('pence', 'penny') : maj}${frac ? ` and ${say(frac)} ${frac === 1 ? min.replace(/s$/, '').replace('pence', 'penny').replace('paise', 'paisa') : min}` : ''} only`;
+      return { big: ['Amount in words', w[0].toUpperCase() + w.slice(1)], rows: [['Cheque style', `${say(whole).replace(/\b\w/g, (c) => c.toUpperCase())} and ${String(frac).padStart(2, '0')}/100`]] }; },
   },
   'bmi-calculator': {
     fields: [{ k: 'u', type: 'select', label: 'Units', options: [['metric', 'Metric'], ['imp', 'Imperial']] }, { k: 'h', type: 'number', label: 'Height (cm, or inches)', def: 175 }, { k: 'w', type: 'number', label: 'Weight (kg, or lb)', def: 72 }],
@@ -357,9 +378,9 @@ export const defs = {
       return { big: ['Maintenance', `${Math.round(t).toLocaleString()} kcal/day`], table: { head: ['Goal', 'Calories / day'], rows: [['Lose 0.5 kg/week', Math.round(t - 550)], ['Lose 0.25 kg/week', Math.round(t - 275)], ['Maintain', Math.round(t)], ['Gain 0.25 kg/week', Math.round(t + 275)], ['Gain 0.5 kg/week', Math.round(t + 550)]] }, rows: [['BMR (Mifflin-St Jeor)', `${Math.round(bmr)} kcal`]] }; },
   },
   'fuel-cost-calculator': {
-    fields: [{ k: 'd', type: 'number', label: 'Distance', def: 420 }, { k: 'u', type: 'select', label: 'Units', options: [['metric', 'km, L/100km'], ['us', 'miles, MPG (US)'], ['uk', 'miles, MPG (UK)']] }, { k: 'e', type: 'number', label: 'Fuel economy', def: 7 }, { k: 'p', type: 'number', label: 'Price per litre / gallon', def: 1.85 }, { k: 'ppl', type: 'number', label: 'People sharing', def: 1 }, cur],
-    calc: (o) => { const d = n(o.d), e = n(o.e), p = n(o.p); need(d, e, p); const fuel = o.u === 'metric' ? (d * e) / 100 : d / e; const cost = fuel * p;
-      return { stats: [['Trip cost', M(cost, o.cur)], ['Fuel used', `${fmtNum(fuel, 2)} ${o.u === 'metric' ? 'L' : 'gal'}`], ['Per person', M(cost / Math.max(1, n(o.ppl) || 1), o.cur)], ['Cost per ' + (o.u === 'metric' ? 'km' : 'mile'), M(cost / d, o.cur)], ['Round trip', M(cost * 2, o.cur)]] }; },
+    fields: [{ k: 'd', type: 'number', label: 'Distance', def: 420 }, { k: 'u', type: 'select', label: 'Units', options: [['metric', 'km, L/100km'], ['kml', 'km, km/L'], ['us', 'miles, MPG (US)'], ['uk', 'miles, MPG (UK)']] }, { k: 'e', type: 'number', label: 'Fuel economy', def: 7 }, { k: 'p', type: 'number', label: 'Price per litre / gallon', def: 1.85 }, { k: 'ppl', type: 'number', label: 'People sharing', def: 1 }, cur],
+    calc: (o) => { const d = n(o.d), e = n(o.e), p = n(o.p); need(d, e, p); above0(d, 'Distance'); above0(e, 'Fuel economy'); const km = o.u === 'metric' || o.u === 'kml'; const fuel = o.u === 'metric' ? (d * e) / 100 : d / e; const cost = fuel * p;
+      return { stats: [['Trip cost', M(cost, o.cur)], ['Fuel used', `${fmtNum(fuel, 2)} ${km ? 'L' : 'gal'}`], ['Per person', M(cost / Math.max(1, n(o.ppl) || 1), o.cur)], ['Cost per ' + (km ? 'km' : 'mile'), M(cost / d, o.cur)], ['Round trip', M(cost * 2, o.cur)]] }; },
   },
   'electricity-cost-calculator': {
     fields: [{ k: 'w', type: 'number', label: 'Power (watts)', def: 150 }, { k: 'h', type: 'number', label: 'Hours per day', def: 5 }, { k: 'p', type: 'number', label: 'Price per kWh', def: 0.28 }, cur],
@@ -368,9 +389,9 @@ export const defs = {
   },
   'pace-calculator': {
     fields: [{ k: 'd', type: 'number', label: 'Distance', def: 10 }, { k: 'u', type: 'select', label: 'Unit', options: [['km', 'km'], ['mi', 'miles']] }, { k: 't', label: 'Time (h:mm:ss)', def: '0:52:30' }],
-    calc: (o) => { const d = n(o.d), t = parseDuration(o.t); need(d); if (!t) throw new Error('Enter a time like 52:30 or 1:45:00.'); const pace = t / d; const km = o.u === 'km' ? d : d * 1.609344; const mm = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-      const riegel = (dist) => t * (dist / km) ** 1.06; const hms = (s) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-      return { stats: [['Pace per km', mm(t / km)], ['Pace per mile', mm(t / (km / 1.609344))], ...(['km', 'mi', 'mile'].includes(o.u) ? [] : [[`Pace per ${o.u}`, mm(pace)]]), ['Speed', `${fmtNum(km / (t / 3600), 2)} km/h`]], table: { title: 'Race predictions (Riegel)', head: ['Race', 'Predicted time'], rows: [['5K', hms(riegel(5))], ['10K', hms(riegel(10))], ['Half marathon', hms(riegel(21.0975))], ['Marathon', hms(riegel(42.195))]] } }; },
+    calc: (o) => { const d = n(o.d), t = parseDuration(o.t); need(d); above0(d, 'Distance'); if (!(t > 0)) throw new Error('Enter a time like 52:30 or 1:45:00.'); const km = o.u === 'km' ? d : d * 1.609344; const mm = (x) => { const s = Math.round(x); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+      const riegel = (dist) => t * (dist / km) ** 1.06; const hms = (x) => { const s = Math.round(x); return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+      return { stats: [['Pace per km', mm(t / km)], ['Pace per mile', mm(t / (km / 1.609344))], ['Speed', `${fmtNum(km / (t / 3600), 2)} km/h`], ['Speed (mph)', `${fmtNum(km / 1.609344 / (t / 3600), 2)} mph`]], table: { title: 'Race predictions (Riegel)', head: ['Race', 'Predicted time'], rows: [['5K', hms(riegel(5))], ['10K', hms(riegel(10))], ['Half marathon', hms(riegel(21.0975))], ['Marathon', hms(riegel(42.195))]] } }; },
   },
   /* ---------- business ---------- */
   'profit-margin': {
@@ -412,11 +433,11 @@ export const defs = {
   },
   'roas-calculator': {
     fields: [{ k: 'rev', type: 'number', label: 'Revenue from ads', def: 25000 }, { k: 'spend', type: 'number', label: 'Ad spend', def: 5000 }, { k: 'margin', type: 'number', label: 'Gross margin', def: 40, suffix: '%' }, cur],
-    calc: (o) => { const r = n(o.rev), s = n(o.spend), m = (n(o.margin) || 100) / 100; need(r, s); return { stats: [['ROAS', `${fmtNum(r / s, 2)}× (${pct(r / s, 0)})`], ['Profit after ads', M(r * m - s, o.cur)], ['Break-even ROAS', `${fmtNum(1 / m, 2)}×`]] }; },
+    calc: (o) => { const r = n(o.rev), s = n(o.spend), m = (Number.isFinite(n(o.margin)) ? n(o.margin) : 100) / 100; need(r, s); return { stats: [['ROAS', `${fmtNum(r / s, 2)}× (${pct(r / s, 0)})`], ['Profit after ads', M(r * m - s, o.cur)], ['Break-even ROAS', `${fmtNum(1 / m, 2)}×`]] }; },
   },
   'conversion-rate': {
     fields: [{ k: 'v', type: 'number', label: 'Visitors', def: 12500 }, { k: 'c', type: 'number', label: 'Conversions', def: 340 }, { k: 'target', type: 'number', label: 'Target rate', def: 3.5, suffix: '%' }],
-    calc: (o) => { const v = n(o.v), c = n(o.c); need(v, c); return { stats: [['Conversion rate', pct(c / v)], ['Visitors per conversion', fmtNum(v / c, 1)], [`Conversions at ${o.target}%`, Math.round((v * n(o.target)) / 100).toLocaleString()]] }; },
+    calc: (o) => { const v = n(o.v), c = n(o.c); need(v, c); return { stats: [['Conversion rate', pct(c / v)], ['Visitors per conversion', fmtNum(v / c, 1)], ...(Number.isFinite(n(o.target)) ? [[`Conversions at ${o.target}%`, Math.round((v * n(o.target)) / 100).toLocaleString()]] : [])] }; },
   },
   'ctr-calculator': {
     fields: [{ k: 'i', type: 'number', label: 'Impressions', def: 48000 }, { k: 'c', type: 'number', label: 'Clicks', def: 960 }],
@@ -433,7 +454,7 @@ export const defs = {
   'freelance-rate-calculator': {
     fields: [{ k: 'income', type: 'number', label: 'Desired take-home per year', def: 70000 }, { k: 'costs', type: 'number', label: 'Business costs per year', def: 8000 }, { k: 'tax', type: 'number', label: 'Tax rate', def: 28, suffix: '%' },
       { k: 'weeks', type: 'number', label: 'Working weeks', def: 46 }, { k: 'hours', type: 'number', label: 'Hours per week', def: 40 }, { k: 'bill', type: 'number', label: 'Billable share', def: 65, suffix: '%' }, cur],
-    calc: (o) => { const gross = (n(o.income) / (1 - n(o.tax) / 100)) + n(o.costs); const hours = n(o.weeks) * n(o.hours) * n(o.bill) / 100; need(gross, hours);
+    calc: (o) => { const gross = (n(o.income) / (1 - upTo(n(o.tax) || 0, 99, '%') / 100)) + (n(o.costs) || 0); const hours = n(o.weeks) * n(o.hours) * n(o.bill) / 100; need(gross, hours);
       return { stats: [['Hourly rate', M(gross / hours, o.cur)], ['Day rate (8h)', M((gross / hours) * 8, o.cur)], ['Revenue needed', M(gross, o.cur)], ['Billable hours / year', Math.round(hours).toLocaleString()]] }; },
   },
   /* ---------- design math ---------- */
@@ -463,14 +484,14 @@ export const defs = {
   },
   'clamp-generator': {
     fields: [{ k: 'min', type: 'number', label: 'Min size (px)', def: 18 }, { k: 'max', type: 'number', label: 'Max size (px)', def: 32 }, { k: 'vmin', type: 'number', label: 'Min viewport (px)', def: 375 }, { k: 'vmax', type: 'number', label: 'Max viewport (px)', def: 1440 }, { k: 'root', type: 'number', label: 'Root font size', def: 16 }, { k: 'prop', label: 'Property', def: 'font-size' }],
-    calc: (o) => { const [a, b, va, vb, r] = [o.min, o.max, o.vmin, o.vmax, o.root].map(n); need(a, b, va, vb, r); if (vb <= va) throw new Error('Max viewport must be larger.');
-      const slope = (b - a) / (vb - va), inter = a - slope * va; const css = `clamp(${+(a / r).toFixed(4)}rem, ${+(inter / r).toFixed(4)}rem + ${+(slope * 100).toFixed(4)}vw, ${+(b / r).toFixed(4)}rem)`;
-      return { big: [o.prop, `${o.prop}: ${css};`], table: { head: ['Viewport', 'Size'], rows: [320, va, 768, 1024, vb, 1920].map((w) => [`${w}px`, `${fmtNum(Math.min(b, Math.max(a, inter + slope * w)), 2)}px`]) } }; },
+    calc: (o) => { const [a, b, va, vb, r] = [o.min, o.max, o.vmin, o.vmax, o.root].map(n); need(a, b, va, vb, r); if (vb <= va) throw new Error('Max viewport must be larger.'); above0(r, 'The root font size'); const [lo, hi] = [Math.min(a, b), Math.max(a, b)];
+      const slope = (b - a) / (vb - va), inter = a - slope * va; const css = `clamp(${+(lo / r).toFixed(4)}rem, ${+(inter / r).toFixed(4)}rem + ${+(slope * 100).toFixed(4)}vw, ${+(hi / r).toFixed(4)}rem)`;
+      return { big: [o.prop, `${o.prop}: ${css};`], table: { head: ['Viewport', 'Size'], rows: [...new Set([320, va, 768, 1024, vb, 1920])].sort((x, y) => x - y).map((w) => [`${w}px`, `${fmtNum(Math.min(hi, Math.max(lo, inter + slope * w)), 2)}px`]) } }; },
   },
   'responsive-font-calculator': {
     fields: [{ k: 'min', type: 'number', label: 'Font size on mobile (px)', def: 16 }, { k: 'max', type: 'number', label: 'Font size on desktop (px)', def: 20 }, { k: 'vmin', type: 'number', label: 'Mobile width', def: 360 }, { k: 'vmax', type: 'number', label: 'Desktop width', def: 1280 }],
-    calc: (o) => { const [a, b, va, vb] = [o.min, o.max, o.vmin, o.vmax].map(n); need(a, b, va, vb); const slope = (b - a) / (vb - va), inter = a - slope * va;
-      return { big: ['CSS', `font-size: clamp(${a / 16}rem, ${+(inter / 16).toFixed(4)}rem + ${+(slope * 100).toFixed(4)}vw, ${b / 16}rem);`], rows: [['Pure vw (no clamp)', `${+((a / va) * 100).toFixed(3)}vw`], ['Line height suggestion', fmtNum(1.6 - (b - 14) * 0.012, 2)]] }; },
+    calc: (o) => { const [a, b, va, vb] = [o.min, o.max, o.vmin, o.vmax].map(n); need(a, b, va, vb); above0(va, 'Mobile width'); if (vb <= va) throw new Error('Desktop width must be larger than mobile width.'); const slope = (b - a) / (vb - va), inter = a - slope * va;
+      return { big: ['CSS', `font-size: clamp(${Math.min(a, b) / 16}rem, ${+(inter / 16).toFixed(4)}rem + ${+(slope * 100).toFixed(4)}vw, ${Math.max(a, b) / 16}rem);`], rows: [['Pure vw (no clamp)', `${+((a / va) * 100).toFixed(3)}vw`], ['Line height suggestion', fmtNum(1.6 - (b - 14) * 0.012, 2)]] }; },
   },
   'type-scale': {
     fields: [{ k: 'base', type: 'number', label: 'Base size (px)', def: 16 }, { k: 'ratio', type: 'select', label: 'Scale ratio', options: [['1.067', 'Minor second 1.067'], ['1.125', 'Major second 1.125'], ['1.2', 'Minor third 1.2'], ['1.25', 'Major third 1.25'], ['1.333', 'Perfect fourth 1.333'], ['1.414', 'Augmented fourth 1.414'], ['1.5', 'Perfect fifth 1.5'], ['1.618', 'Golden ratio 1.618']], def: '1.25', dropdown: true }, { k: 'prefix', label: 'Token prefix', def: '--text' }],

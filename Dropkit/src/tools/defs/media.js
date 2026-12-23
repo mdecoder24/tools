@@ -80,7 +80,7 @@ export const defs = {
       { k: 'size', type: 'select', label: 'FFT size', def: '2048', options: [['512', '512 (sharp in time)'], ['1024', '1024'], ['2048', '2048'], ['4096', '4096 (sharp in pitch)']] },
       { k: 'map', type: 'select', label: 'Colors', def: 'magma', options: [['magma', 'Magma'], ['viridis', 'Viridis'], ['gray', 'Grayscale']] },
       { k: 'floor', type: 'range', label: 'Noise floor', def: -100, min: -140, max: -40, step: 5, suffix: ' dB' },
-      { k: 'max', type: 'number', label: 'Max frequency (Hz, blank = all)', def: '' },
+      { k: 'max', type: 'number', label: 'Max frequency (Hz, blank = all)', def: '', min: 100, max: 96000 },
     ],
     fn: async (f, o) => { const buf = await decodeAudio(f); const L = await A(); const c = L.spectrogram(buf, { w: 1400, h: 480, size: +o.size, log: o.scale === 'log', floor: +o.floor, map: o.map, maxFreq: +o.max || undefined }); return { images: [{ name: `${baseName(f.name)}-spectrogram.png`, blob: await toBlob(c) }] }; },
   },
