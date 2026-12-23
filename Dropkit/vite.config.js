@@ -96,6 +96,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   const client = env.VITE_ADSENSE_CLIENT?.trim();
   if (client && !/^ca-pub-\d{10,20}$/.test(client)) throw new Error(`VITE_ADSENSE_CLIENT must look like ca-pub-1234567890123456 (got "${client}")`);
+  const ga = env.VITE_GA_ID?.trim();
+  if (ga && !/^G-[A-Z0-9]{6,14}$/.test(ga)) throw new Error(`VITE_GA_ID must look like G-ABC1234567 (got "${ga}")`);
   const obfuscate = env.VITE_OBFUSCATE?.trim().toLowerCase() !== 'off';
   return {
     plugins: [react(), adsense(client), codeProtection(obfuscate)],

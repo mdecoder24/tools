@@ -5,6 +5,7 @@ import { CATEGORIES, TOOL_BY_SLUG, TOTAL, POPULAR } from '../data/catalog.js';
 import { CatChip, LogoMark, ToolGrid, fmtBytes, toast } from '../components/ui.jsx';
 import { Topbar } from '../components/Layout.jsx';
 import AdSlot, { ADS_ON } from '../components/AdSlot.jsx';
+import { ANALYTICS_ON } from '../lib/analytics.js';
 import { useFavorites, useRecent } from '../lib/store.js';
 import { actionsForFiles, actionsForText, setPending } from '../lib/handoff.js';
 import { CONTACT_EMAIL, MOD_KEY } from '../lib/site.js';
@@ -160,7 +161,7 @@ export default function Home() {
 
         <section className="section facts">
           <div><h3>Your files stay with you</h3><p>Tools open your files on your own device. Nothing is uploaded, so there is no queue either.</p></div>
-          <div><h3>Free, without an account</h3><p>{ADS_ON ? 'No sign-up, no paywall and no watermarks. Ads pay for the site.' : 'No sign-up, no paywall, no watermarks and no tracking cookies.'}</p></div>
+          <div><h3>Free, without an account</h3><p>{ADS_ON ? 'No sign-up, no paywall and no watermarks. Ads pay for the site.' : ANALYTICS_ON ? 'No sign-up, no paywall and no watermarks.' : 'No sign-up, no paywall, no watermarks and no tracking cookies.'}</p></div>
           <div><h3>Works if you go offline</h3><p>A tool that is already open keeps working when your connection drops.</p></div>
           {CONTACT_EMAIL && <div><h3>Missing a tool?</h3><p><Link to="/contact/">Tell us what you need</Link> and we’ll look at building it.</p></div>}
         </section>

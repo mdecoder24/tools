@@ -7,6 +7,7 @@ import ToolGuide, { Questions } from '../components/ToolGuide.jsx';
 import { CatChip, CopyBtn, PageHead, ToolGrid, toast } from '../components/ui.jsx';
 import { Topbar } from '../components/Layout.jsx';
 import AdSlot, { ADS_ON } from '../components/AdSlot.jsx';
+import { ANALYTICS_ON, trackTool } from '../lib/analytics.js';
 import { IMPLEMENTED } from '../tools/registry.js';
 import { relatedTools, searchTools } from '../lib/search.js';
 import { CONTACT_EMAIL } from '../lib/site.js';
@@ -69,7 +70,7 @@ export function ToolPage() {
   const tool = TOOL_BY_SLUG[slug];
   const favs = useFavorites();
   const stage = useRef(null);
-  useEffect(() => { if (tool) pushRecent(tool.slug); }, [tool]);
+  useEffect(() => { if (tool) { pushRecent(tool.slug); trackTool(tool); } }, [tool]);
   const related = useMemo(() => (tool ? relatedTools(tool) : []), [tool]);
   if (!tool) return <NotFound />;
   const Impl = IMPLEMENTED[slug];
@@ -222,6 +223,7 @@ export function TextPage({ kind }) {
           <div className="panel stack">
             <p>Dropkit by Krudex tools run entirely in your browser. Files you open are processed on your device and are never uploaded to a server.</p>
             <p>Some things are saved in your browser’s local storage so they are still there next time: your favorites, your recent-tools list, drafts of business documents (invoices, receipts, quotes and the like, including the seller details you type), your LaTeX draft, and settings of tools such as the world clock. This data never leaves your browser. You can delete all of it in Settings.</p>
+            {ANALYTICS_ON && <p><b>Visitor statistics.</b> We use Google Analytics to count visits and see which tools are used. It uses cookies and receives the address of the page, your approximate location, and your device and browser type. It never receives your files or what you type into a tool. In the EEA, the UK and Switzerland it works without cookies. To turn it off everywhere, use Google’s <a href="https://tools.google.com/dlpage/gaoptout" target="_blank" rel="noopener noreferrer">opt-out add-on</a>; browsers that send the Global Privacy Control signal are never counted.</p>}
             {ADS_ON ? (
               <>
                 <p><b>Advertising.</b> This site shows ads served by Google AdSense. Google and its partners use cookies and similar technologies to serve ads based on your prior visits to this and other websites, and to measure ad performance. Ads never see the files or text you work with in our tools: those stay on your device.</p>
@@ -229,7 +231,7 @@ export function TextPage({ kind }) {
                 <p>Visitors in the EEA, the UK and Switzerland are asked for consent before personalized ads are shown.</p>
                 <p>We don’t sell your data.</p>
               </>
-            ) : <p>We don’t use tracking cookies or sell data.</p>}
+            ) : <p>{ANALYTICS_ON ? 'We don’t sell your data.' : 'We don’t use tracking cookies or sell data.'}</p>}
           </div>
         ) : (
           <div className="panel stack">
@@ -284,16 +286,35 @@ export function NotFound() {
 }
 
 /** Keeps one broken tool from blanking the whole app. */
+/* A deploy replaces the site's files, so a tab opened before it asks for files that are gone. Loading the page again gets the new ones. */
+const isMissingFile = (e) => /dynamically imported module|importing a module script|unable to preload|valid javascript mime type/i.test(String(e?.message ?? e));
+const RELOADED = 'dropkit:reloaded';
+/** Reloads the page, but at most once a minute: if the file is still missing then, the visitor sees the message instead of a loop. */
+function reloadOnce() {
+  try {
+    if (!navigator.onLine || Date.now() - Number(sessionStorage.getItem(RELOADED) ?? 0) < 60000) return false;
+    sessionStorage.setItem(RELOADED, String(Date.now()));
+  } catch { return false; } // no storage: no way to tell a first try from a loop
+  window.location.reload();
+  return true;
+}
+
 class ToolBoundary extends Component {
-  constructor(p) { super(p); this.state = { err: null }; }
+  constructor(p) { super(p); this.state = { err: null, updating: false }; }
   static getDerivedStateFromError(err) { return { err }; }
-  componentDidCatch(err) { console.error('[tool-crash]', err); }
+  componentDidCatch(err) {
+    console.error('[tool-crash]', err);
+    if (isMissingFile(err) && reloadOnce()) this.setState({ updating: true });
+  }
   render() {
-    if (!this.state.err) return this.props.children;
+    const { err, updating } = this.state;
+    if (!err) return this.props.children;
+    if (updating) return <div className="loading" role="status">Loading the latest version…</div>;
+    const missing = isMissingFile(err);
     return (
       <div className="err" data-tool-error="1" style={{ padding: 16 }}>
-        <b>This tool hit an error.</b> {String(this.state.err?.message ?? this.state.err)}
-        <div style={{ marginTop: 10 }}><button className="btn btn-sm btn-secondary" onClick={() => this.setState({ err: null })}>Try again</button></div>
+        {missing ? <><b>This tool could not be loaded.</b> Check your internet connection, then reload the page.</> : <><b>This tool hit an error.</b> {String(err?.message ?? err)}</>}
+        <div style={{ marginTop: 10 }}><button className="btn btn-sm btn-secondary" onClick={() => (missing ? window.location.reload() : this.setState({ err: null }))}>{missing ? 'Reload page' : 'Try again'}</button></div>
       </div>
     );
   }
