@@ -10,7 +10,21 @@ npm run dev      # http://localhost:5173
 npm run build    # static site in dist/
 ```
 
-Deploy `dist/` to any static host. `public/_redirects` (Netlify) and `vercel.json` send every path to the SPA.
+Deploy `dist/` to any static host. Every page is a finished HTML file, and unknown addresses get `404.html`.
+
+## Search engines and AI assistants
+
+`npm run build` ends with `scripts/prerender.mjs`, which writes the HTML of every page plus `sitemap.xml`, `robots.txt`, `llms.txt` and `llms-full.txt`.
+
+- `src/lib/seo.js`: titles, descriptions, canonical links, share previews and structured data
+- `scripts/content.mjs`: builds the guide under each tool (`src/data/guide/`, don't edit by hand) from the tool's own definition and its real output
+- `scripts/content/custom.mjs`: the guide text of hand-built tools. The build stops if one is missing
+- `scripts/content/extra.mjs`: formulas, extra questions and search titles
+- `src/data/categories.json`: introductions and questions on category pages
+- `VITE_SITE_URL`: the public address, if it is not https://dropkit.krudex.in
+- `npm run indexnow`: after a deploy, tells Bing and other IndexNow search engines which pages exist
+
+Only describe what a tool really does: people and AI assistants repeat these pages.
 
 ## Structure
 
@@ -24,6 +38,7 @@ Deploy `dist/` to any static host. `public/_redirects` (Netlify) and `vercel.jso
 
 1. Write a component in `src/tools/` (see `DevTools.jsx` for small examples).
 2. Register its catalog slug in `src/tools/registry.js`.
+3. Describe it in `scripts/content/custom.mjs`.
 
 ## Ads (Google AdSense)
 

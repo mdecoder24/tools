@@ -5,11 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "prebuild": "node scripts/manifest.mjs",
-    "build": "vite build",
-    "predev": "node scripts/manifest.mjs",
+    "prebuild": "node scripts/manifest.mjs && node scripts/content.mjs",
+    "build": "vite build && node scripts/prerender.mjs",
+    "predev": "node scripts/manifest.mjs && node scripts/content.mjs",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "indexnow": "node scripts/indexnow.mjs"
   },
   "dependencies": {
     "@fontsource-variable/gabarito": "^5.3.1",

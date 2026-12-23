@@ -1,5 +1,4 @@
 // Visitor manual: how to find, open and use tools, what stays private, and what to do when something goes wrong.
-import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, Star, Download, Copy, Play, ShieldCheck, LifeBuoy, ArrowRight } from 'lucide-react';
 import { CATEGORIES, TOOL_BY_SLUG, TOTAL } from '../data/catalog.js';
@@ -46,7 +45,6 @@ const TROUBLE = [
 ];
 
 export default function Guide() {
-  useEffect(() => { document.title = 'How to use our tools | Dropkit by Krudex'; }, []);
   return (
     <>
       <Topbar crumbs={[['How to use']]} />
@@ -149,7 +147,7 @@ export default function Guide() {
             <li><b>PDF.</b> Password-protected PDFs need <T s="pdf-unlock" /> first. In <T s="pdf-merge" />, the order of the list is the order of the pages in the result.</li>
             <li><b>Data.</b> <T s="csv-studio" /> and <T s="json-studio" /> are full workspaces: filter, sort, clean, chart and convert, with undo.</li>
             <li><b>Developer and text.</b> Most of these tools update as you type. Paste your input and copy the result.</li>
-            <li><b>Business.</b> The <T s="invoice-generator" /> and the other document tools save your draft automatically in this browser. <b>Save draft (.json)</b> keeps a copy you can load again later or on another computer. To get a PDF, choose <b>Print</b> and pick “Save as PDF”.</li>
+            <li><b>Business.</b> The <T s="invoice-generator" /> and the other document tools save your draft automatically in this browser. <b>Save draft (.json)</b> keeps a copy you can load again later or on another computer. Press <b>Download PDF</b> to save the finished document.</li>
             <li><b>Security.</b> If you lose the password to something you encrypted with <T s="encrypt-file" />, it cannot be recovered by anyone, including us. Keep it somewhere safe.</li>
             <li><b>Media.</b> Recorders (<T s="screen-recorder" />, <T s="webcam-recorder" />, <T s="voice-recorder" />) need permission and keep recording only while the tab stays open.</li>
           </ul>

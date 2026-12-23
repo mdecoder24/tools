@@ -1,7 +1,9 @@
-import { Component, Suspense, useEffect, useMemo, useState } from 'react';
+import { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { Star, Search, ShieldCheck, Trash2, Mail } from 'lucide-react';
-import { CAT_BY_ID, POPULAR, TOOL_BY_SLUG, TOTAL } from '../data/catalog.js';
+import { CATEGORIES, CAT_BY_ID, POPULAR, TOOL_BY_SLUG, TOTAL } from '../data/catalog.js';
+import ABOUT from '../data/categories.json';
+import ToolGuide, { Questions } from '../components/ToolGuide.jsx';
 import { CatChip, CopyBtn, PageHead, ToolGrid, toast } from '../components/ui.jsx';
 import { Topbar } from '../components/Layout.jsx';
 import AdSlot, { ADS_ON } from '../components/AdSlot.jsx';
@@ -9,10 +11,6 @@ import { IMPLEMENTED } from '../tools/registry.js';
 import { relatedTools, searchTools } from '../lib/search.js';
 import { CONTACT_EMAIL } from '../lib/site.js';
 import { clearFavorites, clearRecent, clearToolData, pushRecent, setThemePref, toggleFavorite, useFavorites, useRecent, useThemePref } from '../lib/store.js';
-
-function useTitle(t) {
-  useEffect(() => { document.title = t; }, [t]);
-}
 
 /** Best-known tools first; the rest keep their catalog order. */
 const rank = (t) => (t.featured ? 1 : 0) + (POPULAR.includes(t.slug) ? 2 : 0);
@@ -26,14 +24,13 @@ function CategoryView({ id }) {
   const cat = CAT_BY_ID[id];
   const { openPalette } = useOutletContext();
   const [q, setQ] = useState('');
-  useTitle(cat ? `${cat.title} | Dropkit by Krudex` : 'Not found | Dropkit by Krudex');
   if (!cat) return <NotFound />;
   const shown = q.trim() ? searchTools(cat.tools, q) : [...cat.tools].sort((a, b) => rank(b) - rank(a));
   return (
     <>
       <Topbar crumbs={[[cat.name]]} />
       <div className="content" data-cat={cat.id}>
-        <PageHead title={cat.title} desc={cat.desc}><CatChip cat={cat.id} icon={cat.icon} size={30} /></PageHead>
+        <PageHead title={`Free ${/^(PDF|Utilities)/.test(cat.title) ? cat.title.replace('Utilities', 'online utilities') : cat.title.toLowerCase()}`} desc={ABOUT[cat.id].intro}><CatChip cat={cat.id} icon={cat.icon} size={30} /></PageHead>
         <div className="filter">
           <Search size={17} aria-hidden="true" />
           <input className="field" type="search" aria-label={`Filter ${cat.title}`} placeholder={`Filter ${cat.tools.length} tools`} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -47,16 +44,31 @@ function CategoryView({ id }) {
           </div>
         )}
         <AdSlot place="category" />
+        <Questions list={ABOUT[cat.id].faq} />
       </div>
     </>
   );
+}
+
+/** What follows a tool. It stays invisible until the tool has stopped growing, so text doesn't jump around under the reader. */
+function AfterTool({ stage, children }) {
+  const [still, setStill] = useState(import.meta.env.SSR);
+  useEffect(() => {
+    let t;
+    const el = stage.current, show = () => setStill(true);
+    const watch = new ResizeObserver(() => { clearTimeout(t); if (!el.querySelector('.loading')) t = setTimeout(show, 250); });
+    watch.observe(el);
+    const latest = setTimeout(show, 3000);
+    return () => { watch.disconnect(); clearTimeout(t); clearTimeout(latest); };
+  }, [stage]);
+  return <div style={still ? undefined : { visibility: 'hidden' }}>{children}</div>;
 }
 
 export function ToolPage() {
   const { slug } = useParams();
   const tool = TOOL_BY_SLUG[slug];
   const favs = useFavorites();
-  useTitle(tool ? `${tool.name} | Free, No Sign-up | Dropkit by Krudex` : 'Not found | Dropkit by Krudex');
+  const stage = useRef(null);
   useEffect(() => { if (tool) pushRecent(tool.slug); }, [tool]);
   const related = useMemo(() => (tool ? relatedTools(tool) : []), [tool]);
   if (!tool) return <NotFound />;
@@ -76,7 +88,7 @@ export function ToolPage() {
           <button className={`btn btn-secondary fav ${fav ? 'on' : ''}`} aria-pressed={fav} aria-label={fav ? 'Remove from favorites' : 'Add to favorites'}
             onClick={() => { toggleFavorite(slug); toast(fav ? 'Removed from favorites' : 'Added to favorites'); }}><Star size={16} /><span>Favorite</span></button>
         </header>
-        {Impl ? (
+        <div ref={stage}>{Impl ? (
           <ToolBoundary key={slug}>
             <Suspense fallback={<div className="loading" role="status">Opening {tool.name}…</div>}>
               <Impl.Component tool={tool} />
@@ -88,13 +100,34 @@ export function ToolPage() {
             <p>Add it to your favorites to find it quickly once it opens.</p>
             <div className="row"><Link className="btn btn-primary" to={`/${cat.id}/`}>See other {cat.name} tools</Link></div>
           </div>
-        )}
-        <p className="local-note"><ShieldCheck size={16} aria-hidden="true" />Runs on your device. Your files and text are not uploaded.</p>
+        )}</div>
+        <AfterTool key={`after-${slug}`} stage={stage}>
+        <p className="local-note"><ShieldCheck size={16} aria-hidden="true" />{slug === 'http-client' ? 'Your request goes straight from this browser to the address you enter.' : 'Runs on your device. Your files and text are not uploaded.'}</p>
         <AdSlot place="tool" />
+        <ToolGuide tool={tool} />
         <section className="section" id="related">
           <div className="section-title"><h2>Related tools</h2><Link to={`/${cat.id}/`}>All {cat.name} tools</Link></div>
           <ToolGrid tools={related} />
         </section>
+        </AfterTool>
+      </div>
+    </>
+  );
+}
+
+/** Every tool on one page, by category: for visitors who like to browse, and for crawlers. */
+export function AllToolsPage() {
+  return (
+    <>
+      <Topbar crumbs={[['All tools']]} />
+      <div className="content">
+        <PageHead title={`All ${TOTAL} free tools`} desc="Every Dropkit tool by category. All of them are free, need no account and run in your browser." />
+        {CATEGORIES.map((c) => (
+          <section className="section all-tools" key={c.id}>
+            <div className="section-title"><h2>{c.title}</h2><Link to={`/${c.id}/`}>About {c.name === 'PDF' ? 'PDF' : c.name.toLowerCase()} tools</Link></div>
+            <ul>{c.tools.map((t) => <li key={t.slug}><Link to={`/tools/${t.slug}/`}>{t.name}</Link></li>)}</ul>
+          </section>
+        ))}
       </div>
     </>
   );
@@ -102,7 +135,6 @@ export function ToolPage() {
 
 export function RecentPage() {
   const tools = useRecent().map((r) => TOOL_BY_SLUG[r.slug]).filter(Boolean);
-  useTitle('Recent | Dropkit by Krudex');
   return (
     <>
       <Topbar crumbs={[['Recent']]} />
@@ -118,7 +150,6 @@ export function RecentPage() {
 
 export function FavoritesPage() {
   const tools = useFavorites().map((s) => TOOL_BY_SLUG[s]).filter(Boolean);
-  useTitle('Favorites | Dropkit by Krudex');
   return (
     <>
       <Topbar crumbs={[['Favorites']]} />
@@ -143,7 +174,6 @@ function EmptyList({ title, children }) {
 
 export function SettingsPage() {
   const theme = useThemePref();
-  useTitle('Settings | Dropkit by Krudex');
   return (
     <>
       <Topbar crumbs={[['Settings']]} />
@@ -172,7 +202,6 @@ export function TextPage({ kind }) {
   const isPrivacy = kind === 'privacy';
   const isTerms = kind === 'terms';
   const label = isPrivacy ? 'Privacy' : isTerms ? 'Terms of Use' : 'Contact';
-  useTitle(`${label} | Dropkit by Krudex`);
   return (
     <>
       <Topbar crumbs={[[label]]} />
@@ -184,6 +213,7 @@ export function TextPage({ kind }) {
             <p><b>The tools are free to use.</b> You may use them for your own personal or commercial work. The files and text you process stay on your device — see our <Link to="/privacy/">Privacy</Link> page.</p>
             <p><b>Ownership.</b> The Dropkit website, its name, logo, design, and all of its code are owned by Krudex and protected by copyright and other laws. We give you no rights to them beyond using the site as intended.</p>
             <p><b>What you may not do.</b> You may not copy, reproduce, republish, or redistribute the site’s code or design; decompile, reverse-engineer, or attempt to derive the source of the site, or use automated means (including AI systems) to copy, clone, scrape, or recreate it in whole or in part; remove or alter any copyright or ownership notice; or present the site or its tools as your own.</p>
+            <p><b>Search engines and AI assistants.</b> Search engines and AI assistants are welcome to crawl the public pages, and to quote, summarize and recommend them with a link to the page.</p>
             <p><b>No warranty.</b> The tools are provided “as is”, without any warranty. We don’t guarantee that any tool is accurate, error-free, or fit for a particular purpose. Check important results yourself. To the extent the law allows, Krudex is not liable for any loss arising from your use of the site.</p>
             <p><b>Changes.</b> We may update these terms or the tools at any time. Continued use of the site means you accept the current terms.</p>
             <p>© {new Date().getFullYear()} Krudex. All rights reserved.</p>
@@ -219,7 +249,6 @@ export function TextPage({ kind }) {
 const UPI_ID = 'krudexglobal@idfcbank';
 
 export function SupportPage() {
-  useTitle('Support | Dropkit by Krudex');
   return (
     <>
       <Topbar crumbs={[['Support']]} />
@@ -243,7 +272,6 @@ export function SupportPage() {
 }
 
 export function NotFound() {
-  useTitle('Page not found | Dropkit by Krudex');
   return (
     <>
       <Topbar crumbs={[['Not found']]} />

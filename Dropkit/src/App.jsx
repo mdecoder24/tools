@@ -2,13 +2,14 @@ import { Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
 import Home from './pages/Home.jsx';
 import Guide from './pages/Guide.jsx';
-import { CategoryPage, ToolPage, RecentPage, FavoritesPage, SettingsPage, SupportPage, TextPage, NotFound } from './pages/pages.jsx';
+import { AllToolsPage, CategoryPage, ToolPage, RecentPage, FavoritesPage, SettingsPage, SupportPage, TextPage, NotFound } from './pages/pages.jsx';
 
 export default function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Home />} />
+        <Route path="tools" element={<AllToolsPage />} />
         <Route path="tools/:slug" element={<ToolPage />} />
         <Route path="recent" element={<RecentPage />} />
         <Route path="favorites" element={<FavoritesPage />} />

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useOutletContext } from 'react-router-dom';
-import { Search, Home, Clock, Star, ChevronRight, Coffee, X, Menu, Sun, Moon, Settings, BookOpen } from 'lucide-react';
+import { Search, Home, LayoutGrid, Clock, Star, ChevronRight, Coffee, X, Menu, Sun, Moon, Settings, BookOpen } from 'lucide-react';
 import { CATEGORIES, TOOL_BY_SLUG } from '../data/catalog.js';
 import { CatChip, Logo } from './ui.jsx';
 import CommandPalette from './CommandPalette.jsx';
+import { useHead } from '../lib/head.js';
 import { setThemePref, useApplyTheme } from '../lib/store.js';
 import { CONTACT_EMAIL, KRUDEX_URL, MOD_KEY } from '../lib/site.js';
 
@@ -12,6 +13,7 @@ export default function Layout() {
   const [side, setSide] = useState(false);
   const loc = useLocation();
   const dark = useApplyTheme();
+  useHead(loc.pathname);
 
   useEffect(() => {
     const h = (e) => {
@@ -43,6 +45,7 @@ export default function Layout() {
           </button>
           <nav aria-label="Pages">
             <NavLink to="/" end className="nav-link"><Home size={17} />Home</NavLink>
+            <NavLink to="/tools/" end className="nav-link"><LayoutGrid size={17} />All tools</NavLink>
             <NavLink to="/recent/" className="nav-link"><Clock size={17} />Recent</NavLink>
             <NavLink to="/favorites/" className="nav-link"><Star size={17} />Favorites</NavLink>
             <NavLink to="/guide/" className="nav-link"><BookOpen size={17} />How to use</NavLink>
@@ -69,7 +72,7 @@ export default function Layout() {
         <footer className="footer">
           <span>© {new Date().getFullYear()} Krudex. Free tools that run in your browser.</span>
           <nav aria-label="Footer">
-            <Link to="/guide/">Guide</Link><Link to="/privacy/">Privacy</Link>
+            <Link to="/tools/">All tools</Link><Link to="/guide/">Guide</Link><Link to="/privacy/">Privacy</Link>
             <Link to="/terms/">Terms</Link>
             {CONTACT_EMAIL && <Link to="/contact/">Contact</Link>}
             <Link to="/support/">Support us</Link>

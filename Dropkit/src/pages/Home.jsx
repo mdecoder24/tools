@@ -8,6 +8,8 @@ import AdSlot, { ADS_ON } from '../components/AdSlot.jsx';
 import { useFavorites, useRecent } from '../lib/store.js';
 import { actionsForFiles, actionsForText, setPending } from '../lib/handoff.js';
 import { CONTACT_EMAIL, MOD_KEY } from '../lib/site.js';
+import { HOME_FAQ } from '../lib/seo.js';
+import { Questions } from '../components/ToolGuide.jsx';
 
 const toTools = (slugs) => slugs.map((s) => TOOL_BY_SLUG[s]).filter(Boolean);
 
@@ -103,7 +105,6 @@ export default function Home() {
   const favs = toTools(useFavorites());
   const recent = toTools(useRecent().map((r) => r.slug));
   const { openPalette } = useOutletContext();
-  useEffect(() => { document.title = `Dropkit by Krudex: ${TOTAL} Free Online Tools, No Upload`; }, []);
 
   return (
     <>
@@ -111,7 +112,7 @@ export default function Home() {
       <div className="content home">
         <div className="intro">
           <h1><span>Drop a file in. </span><span>Pick what to do with it.</span></h1>
-          <p>{TOTAL} free tools for images, PDFs, data, media and more. They run inside your browser, so your files never leave your device.</p>
+          <p>{TOTAL} free online tools for images, PDFs, data, media and more. They run inside your browser, so your files never leave your device.</p>
         </div>
 
         <DropPad />
@@ -142,7 +143,7 @@ export default function Home() {
         <AdSlot place="home" />
 
         <section className="section">
-          <div className="section-title"><h2>Browse by category</h2></div>
+          <div className="section-title"><h2>Browse by category</h2><Link to="/tools/">All {TOTAL} tools</Link></div>
           <ul className="browse-grid">
             {CATEGORIES.map((c) => (
               <li key={c.id}>
@@ -163,6 +164,8 @@ export default function Home() {
           <div><h3>Works if you go offline</h3><p>A tool that is already open keeps working when your connection drops.</p></div>
           {CONTACT_EMAIL && <div><h3>Missing a tool?</h3><p><Link to="/contact/">Tell us what you need</Link> and we’ll look at building it.</p></div>}
         </section>
+
+        <Questions list={HOME_FAQ} />
       </div>
     </>
   );

@@ -30,7 +30,8 @@ function codeProtection(enabled) {
       for (const file of Object.values(bundle)) {
         if (file.type !== 'chunk' || !file.fileName.endsWith('.js')) continue;
         const isOurs = Object.keys(file.modules || {}).some(
-          (id) => id.includes('/src/') && !id.includes('/node_modules/'),
+          // Data files hold public page text: scrambling them would only slow the site down.
+          (id) => id.includes('/src/') && !id.includes('/node_modules/') && !id.endsWith('.json'),
         );
         if (!enabled || !isOurs) {
           file.code = LEGAL_BANNER + file.code;

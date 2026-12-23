@@ -9,7 +9,8 @@ const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 function useLS(key, def) {
   const raw = useSyncExternalStore(
     (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
-    () => { try { return localStorage.getItem(key); } catch { return null; } }
+    () => { try { return localStorage.getItem(key); } catch { return null; } },
+    () => null, // while pre-rendering there is no visitor yet
   );
   try { return raw ? JSON.parse(raw) : def; } catch { return def; }
 }
@@ -39,7 +40,7 @@ export const setThemePref = (v) => write('kg.theme', v);
 
 export function useApplyTheme() {
   const pref = useThemePref();
-  const [sysDark, setSysDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  const [sysDark, setSysDark] = useState(() => !import.meta.env.SSR && matchMedia('(prefers-color-scheme: dark)').matches);
   useEffect(() => {
     const m = matchMedia('(prefers-color-scheme: dark)');
     const h = (e) => setSysDark(e.matches);

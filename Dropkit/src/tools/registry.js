@@ -2,7 +2,10 @@ import { lazy, createElement } from 'react';
 import MANIFEST from './manifest.json';
 
 // Hand-built tools (below) plus declarative engine tools (manifest.json, generated from defs/*).
-const t = (loader, opts = {}) => ({ Component: lazy(loader), ...opts });
+// Pre-rendered pages hold a placeholder: tools need a browser, and the visitor's browser loads the real one.
+const Placeholder = ({ tool }) => createElement('div', { className: 'loading', role: 'status' }, `Opening ${tool.name}…`);
+const lazyTool = import.meta.env.SSR ? () => Placeholder : lazy;
+const t = (loader, opts = {}) => ({ Component: lazyTool(loader), ...opts });
 const img = () => import('./ImageTools.jsx');
 const pdf = () => import('./PdfTools.jsx');
 const dev = () => import('./DevTools.jsx');
@@ -107,7 +110,7 @@ const DEFS = import.meta.glob('./defs/*.js');
 const NARROW = new Set(['calc', 'image', 'pdf', 'designimg', 'socialimg', 'util']);
 const groupComponents = {};
 function groupComponent(group) {
-  return (groupComponents[group] ??= lazy(async () => {
+  return (groupComponents[group] ??= lazyTool(async () => {
     const [{ default: Engine }, { defs }] = await Promise.all([ENGINE[group](), DEFS[`./defs/${group}.js`]()]);
     return { default: ({ tool }) => createElement(Engine, { key: tool.slug, def: defs[tool.slug] }) };
   }));
